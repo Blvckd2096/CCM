@@ -1155,11 +1155,12 @@
       const r = i >= 0 ? byDenom[i] : otherDenom;
       r.count += 1; r.total += g.amount;
     });
-    const top = env.slice().sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' })).slice(0, 5);
+    // Từng người đã mừng mình: đủ danh sách, xếp theo tiền giảm dần, hòa thì A→Z.
+    const givers = env.slice().sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
     const missing = guests.filter((g) => g.amount === null || g.amount === undefined).sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
     const chi = chiThuItems.filter((x) => x.kind === 'chi').reduce((s, x) => s + x.amount, 0);
     const duKien = chiThuItems.filter((x) => x.kind === 'du-kien').reduce((s, x) => s + x.amount, 0);
-    return { env, totals, byGroup, byDenom, otherDenom, top, missing, chi, duKien, remain: totals.all.total - chi - duKien };
+    return { env, totals, byGroup, byDenom, otherDenom, givers, missing, chi, duKien, remain: totals.all.total - chi - duKien };
   }
   function renderEnvelopeSummary() {
     const s = calcEnvelopeSummary();
@@ -1179,8 +1180,9 @@
       : '<div class="muted small">Chưa có phong bì nào.</div>';
     $('#envSumByDenom').innerHTML = s.byDenom.map((d) => row(d.label, d.count + ' phong bì • ' + money(d.total))).join('') +
       (s.otherDenom.count ? row('Khác', s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total)) : '');
-    $('#envSumTop').innerHTML = s.top.length
-      ? s.top.map((g, i) => row((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + ')', money(g.amount))).join('')
+    $('#envSumGiversCount').textContent = s.givers.length ? '(' + s.givers.length + ' khách)' : '';
+    $('#envSumGivers').innerHTML = s.givers.length
+      ? s.givers.map((g, i) => '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + (i + 1) + '. ' + esc(g.name) + '<span style="float:right;font-weight:700;color:#2f5f7d">' + money(g.amount) + '</span><small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + ' • ' + esc(returnedLabel(g.returned)) + '</small></button>').join('')
       : '<div class="muted small">Chưa có phong bì nào.</div>';
     $('#envSumMissingCount').textContent = s.missing.length ? '(' + s.missing.length + ' khách)' : '';
     $('#envSumMissing').innerHTML = s.missing.length
@@ -1211,8 +1213,9 @@
     lines.push('Theo mệnh giá:');
     s.byDenom.forEach((d) => lines.push('- ' + d.label + ': ' + d.count + ' phong bì • ' + money(d.total)));
     if (s.otherDenom.count) lines.push('- Khác: ' + s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total));
-    lines.push('Mừng nhiều nhất:');
-    s.top.forEach((g, i) => lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount)));
+    lines.push('Từng người đã mừng mình:');
+    lines.push('(Số tiền là phong bì khách mừng mình. Trạng thái kèm theo là mình mừng lại người đó — không tính vào tổng phong bì.)');
+    s.givers.forEach((g, i) => lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount) + ' • ' + returnedLabel(g.returned)));
     lines.push('Chưa nhập tiền: ' + s.missing.length + ' khách');
     s.missing.forEach((g) => lines.push('- ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + ')'));
     lines.push('Chốt sổ:');

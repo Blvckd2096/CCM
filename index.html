@@ -51,7 +51,7 @@
       <div class="stat" data-stat="nomoney" role="button" tabindex="0"><b id="statNoMoney">0</b><span>Chưa nhập tiền</span></div>
     </div>
     <div class="stats-status">
-      <div class="label" style="margin-bottom:6px">Trạng thái mừng</div>
+      <div class="label" style="margin-bottom:6px">Mình mừng lại</div>
       <div id="statusStats" class="status-grid"></div>
     </div>
     <div class="stats-note">
@@ -118,7 +118,7 @@
     <b>Chưa có khách mời nào</b>
     <span>Bấm “+ Thêm khách” để thêm khách đầu tiên cho bên này.</span>
   </div>
-  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 01/12/2026 18:55</footer>
+  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 01/12/2026 19:09</footer>
 </main>
 
 <div class="fab"><button type="button" id="btnAddGuest">+ Thêm khách</button></div>
@@ -138,8 +138,9 @@
     <div class="combined" id="envSumByGroup" style="margin-top:0"></div>
     <h3>Theo mệnh giá</h3>
     <div class="combined" id="envSumByDenom" style="margin-top:0"></div>
-    <h3>Mừng nhiều nhất</h3>
-    <div class="combined" id="envSumTop" style="margin-top:0"></div>
+    <h3>Từng người đã mừng mình <span class="muted small" id="envSumGiversCount"></span></h3>
+    <p class="muted small" style="margin:0 0 6px">Số tiền là phong bì khách mừng mình. Dòng nhỏ là trạng thái mình mừng lại người đó — không tính vào tổng phong bì. Bấm tên khách để mở form sửa tiền.</p>
+    <div id="envSumGivers"></div>
     <h3>Chưa nhập tiền <span class="muted small" id="envSumMissingCount"></span></h3>
     <p class="muted small" style="margin:0 0 6px">Bấm tên khách để mở form nhập tiền ngay.</p>
     <div id="envSumMissing"></div>
@@ -252,7 +253,7 @@
         <button type="button" data-quick="500000">500K</button>
         <button type="button" data-quick="1000000">1M</button>
       </div>
-      <label>Trạng thái mừng</label>
+      <label>Mình mừng lại</label>
       <div id="statusButtons" class="status-grid"></div>
       <label for="fNote">Ghi chú</label>
       <textarea id="fNote" maxlength="1000" placeholder="Ví dụ: Đã gửi thiệp, đi cùng vợ/chồng…"></textarea>

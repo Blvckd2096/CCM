@@ -63,6 +63,12 @@
         <div class="muted small" style="margin-top:4px">Hai danh sách độc lập, không cộng trùng khách.</div>
       </div>
     </div>
+    <div class="combined" id="envelopeQuick">
+      <div><span>Phong bì Nhà trai</span><b id="envQuickTrai">0 phong bì • 0 VNĐ</b></div>
+      <div><span>Phong bì Nhà gái</span><b id="envQuickGai">0 phong bì • 0 VNĐ</b></div>
+      <div><span>Trung bình mỗi phong bì</span><b id="envQuickAvg">—</b></div>
+    </div>
+    <button type="button" class="btn-secondary" id="btnEnvelopeSummary" style="width:100%;min-height:38px;margin-top:8px">Tổng kết phong bì<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Theo bên • nhóm • mệnh giá • top mừng nhiều • chưa nhập tiền • chốt sổ.</small></button>
   </section>
 
   <!-- List phẳng theo ô thống kê: hiện ngay dưới thống kê khi bấm ô, không chia theo mục -->
@@ -112,10 +118,49 @@
     <b>Chưa có khách mời nào</b>
     <span>Bấm “+ Thêm khách” để thêm khách đầu tiên cho bên này.</span>
   </div>
-  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 21/11/2026 18:13</footer>
+  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 01/12/2026 18:55</footer>
 </main>
 
 <div class="fab"><button type="button" id="btnAddGuest">+ Thêm khách</button></div>
+
+<!-- Tổng kết phong bì đám cưới -->
+<div class="overlay" id="envelopeModal" role="dialog" aria-modal="true" aria-label="Tổng kết phong bì đám cưới">
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <h2 style="margin:0">Tổng kết phong bì</h2>
+      <button type="button" class="text-btn" id="btnCloseEnvelopeTop" style="white-space:nowrap">Đóng ✕</button>
+    </div>
+    <p class="muted small" style="margin:0">Tính từ tiền mừng đã nhập của khách mời cả 2 bên + phong bì ngoài danh sách.</p>
+    <div class="chi-thu-stats" id="envSumOverview"></div>
+    <h3>Theo bên</h3>
+    <div class="combined" id="envSumBySide" style="margin-top:0"></div>
+    <h3>Theo nhóm</h3>
+    <div class="combined" id="envSumByGroup" style="margin-top:0"></div>
+    <h3>Theo mệnh giá</h3>
+    <div class="combined" id="envSumByDenom" style="margin-top:0"></div>
+    <h3>Mừng nhiều nhất</h3>
+    <div class="combined" id="envSumTop" style="margin-top:0"></div>
+    <h3>Chưa nhập tiền <span class="muted small" id="envSumMissingCount"></span></h3>
+    <p class="muted small" style="margin:0 0 6px">Bấm tên khách để mở form nhập tiền ngay.</p>
+    <div id="envSumMissing"></div>
+    <h3>Chốt sổ</h3>
+    <div class="combined" id="envSumClose" style="margin-top:0"></div>
+    <h3>Phong bì ngoài danh sách</h3>
+    <form id="envOutForm">
+      <label for="envOutName">Tên khách *</label>
+      <input type="text" id="envOutName" required maxlength="120" placeholder="Ví dụ: Bạn của bố, khách không có trong danh sách…" autocomplete="off">
+      <label for="envOutAmount">Tiền mừng (VNĐ) *</label>
+      <input type="text" id="envOutAmount" required inputmode="decimal" placeholder="Ví dụ: 500.000" autocomplete="off">
+      <div class="btn-row"><button type="submit" class="btn-primary">+ Thêm phong bì</button></div>
+      <p class="muted small" id="envOutError" style="color:#a33333" hidden></p>
+    </form>
+    <div id="envOutList" style="margin-top:8px"></div>
+    <div class="btn-row" style="flex-direction:column;margin-top:12px">
+      <button type="button" class="btn-primary" id="btnEnvelopeExport">Xuất tổng kết (text)</button>
+      <button type="button" class="btn-secondary" id="btnCloseEnvelope">Đóng</button>
+    </div>
+  </div>
+</div>
 
 <!-- Xuất Text -->
 <div class="overlay" id="textExportModal" role="dialog" aria-modal="true" aria-label="Xuất danh sách dạng Text">

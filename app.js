@@ -34,6 +34,20 @@
   function saveCollapsedGroups() {
     try { localStorage.setItem('cuoi_collapsed_groups', JSON.stringify(Array.from(collapsedGroups))); } catch (e) {}
   }
+  // Phong bì ngoài danh sách (khách đến mà không có trong danh sách mời): lưu LocalStorage.
+  let outsideEnvelopes = [];
+  try {
+    const savedEnv = JSON.parse(localStorage.getItem('cuoi_phong_bi_ngoai') || '[]');
+    if (Array.isArray(savedEnv)) outsideEnvelopes = savedEnv.filter((x) => x && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.amount) && x.amount > 0 && typeof x.id === 'string');
+  } catch (e) { outsideEnvelopes = []; }
+  function saveOutsideEnvelopes() { try { localStorage.setItem('cuoi_phong_bi_ngoai', JSON.stringify(outsideEnvelopes)); } catch (e) {} }
+  let envelopeReturn = false; // mở form/xác nhận từ mục Tổng kết phong bì thì quay lại đó sau khi xong
+  function returnToEnvelopeSummary() {
+    if (!envelopeReturn) return;
+    envelopeReturn = false;
+    renderEnvelopeSummary();
+    openOverlay('#envelopeModal');
+  }
   let editingGuest = null; // {id|null, invited, returned}
   let editingGroup = null;
   let newGroupParentId = null; // khi bấm + Mục con, mục mới sẽ là con của mục này
@@ -100,6 +114,16 @@
     return list[(i + 1) % list.length].id;
   }
 
+  // Phong bì = khách đã nhập tiền mừng lớn hơn 0. Tiền 0đ (nhập tay) không tính là phong bì.
+  function envelopeTotals() {
+    const env = guests.filter((g) => g.amount !== null && g.amount !== undefined && g.amount > 0);
+    const per = (list) => ({ count: list.length, total: list.reduce((s, g) => s + g.amount, 0) });
+    const trai = per(env.filter((g) => g.side === 'trai'));
+    const gai = per(env.filter((g) => g.side === 'gai'));
+    const outside = { count: outsideEnvelopes.length, total: outsideEnvelopes.reduce((s, x) => s + x.amount, 0) };
+    const all = { count: trai.count + gai.count + outside.count, total: trai.total + gai.total + outside.total };
+    return { trai, gai, outside, all, avg: all.count ? Math.round(all.total / all.count) : 0 };
+  }
   function calcStats(list) {
     const total = list.length;
     const invited = list.filter((g) => g.invited).length;
@@ -137,6 +161,10 @@
     $('#combinedTrai').textContent = DB.formatAmount(trai.totalMoney) + ' VNĐ';
     $('#combinedGai').textContent = DB.formatAmount(gai.totalMoney) + ' VNĐ';
     $('#combinedAll').textContent = DB.formatAmount(trai.totalMoney + gai.totalMoney) + ' VNĐ';
+    const env = envelopeTotals();
+    $('#envQuickTrai').textContent = env.trai.count + ' phong bì • ' + DB.formatAmount(env.trai.total) + ' VNĐ';
+    $('#envQuickGai').textContent = env.gai.count + ' phong bì • ' + DB.formatAmount(env.gai.total) + ' VNĐ';
+    $('#envQuickAvg').textContent = env.all.count ? DB.formatAmount(env.avg) + ' VNĐ' : '—';
     $$('.tab').forEach((t) => {
       const active = t.dataset.tab === side;
       t.classList.toggle('active', active);
@@ -646,6 +674,34 @@
       }
       return;
     }
+    if (id('envMissing')) {
+      const g = guests.find((x) => x.id === id('envMissing'));
+      if (!g) return;
+      envelopeReturn = true;
+      if (g.side !== side) {
+        closeStatDetailView();
+        side = g.side;
+        filters.group = '';
+        $('#filterGroup').value = '';
+        renderAll();
+        window.scrollTo(0, 0);
+        saveView();
+      }
+      openGuestForm(g);
+      return;
+    }
+    if (id('envOutDel')) {
+      const x = outsideEnvelopes.find((v) => v.id === id('envOutDel'));
+      if (!x) return;
+      envelopeReturn = true;
+      askConfirm('Xóa phong bì ngoài danh sách?', 'Bạn có chắc muốn xóa phong bì của “' + x.name + '” (' + DB.formatAmount(x.amount) + ' VNĐ) không?', 'Xóa phong bì', '', () => {
+        outsideEnvelopes = outsideEnvelopes.filter((v) => v.id !== x.id);
+        saveOutsideEnvelopes(); renderStats();
+        toast('Đã xóa phong bì ngoài danh sách.');
+        returnToEnvelopeSummary();
+      }, () => returnToEnvelopeSummary());
+      return;
+    }
     if (id('edit')) { const g = guests.find((x) => x.id === id('edit')); if (g) openGuestForm(g); return; }
     if (id('delete')) {
       const g = guests.find((x) => x.id === id('delete'));
@@ -920,7 +976,7 @@
   $('#filterReturned').addEventListener('change', (e) => { closeStatDetailView(); filters.returned = e.target.value; renderList(); saveView(); });
 
   $('#btnAddGuest').addEventListener('click', () => openGuestForm(null));
-  $('#btnCancelGuest').addEventListener('click', closeAll);
+  $('#btnCancelGuest').addEventListener('click', () => { closeAll(); returnToEnvelopeSummary(); });
   $('#segInvited').addEventListener('click', () => { editingGuest.invited = true; updateGuestSegments(); });
   $('#segNotInvited').addEventListener('click', () => { editingGuest.invited = false; updateGuestSegments(); });
   $('#fGroup').addEventListener('change', () => { updatePeopleField(); });
@@ -951,6 +1007,7 @@
       // Chỉ lưu nhóm khi đã lưu thành công; bấm Hủy thì không đổi nhóm mặc định.
       setLastGroupId(side, groupId);
       closeAll(); renderAll(); toast(editingGuest.id ? 'Đã cập nhật khách mời.' : 'Đã thêm khách mời.');
+      returnToEnvelopeSummary();
     }).catch(() => { saving = false; $('#btnSaveGuest').disabled = false; });
   });
 
@@ -1075,6 +1132,121 @@
     const form = $('#chiThuForm'); if (form) form.scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('#ctName').focus();
   }
+
+  // ---------- Tổng kết phong bì đám cưới (Gói 3) ----------
+  const ENVELOPE_DENOMS = [200000, 300000, 500000, 1000000];
+  function calcEnvelopeSummary() {
+    const env = guests.filter((g) => g.amount !== null && g.amount !== undefined && g.amount > 0);
+    const totals = envelopeTotals();
+    // Theo nhóm: gộp 2 bên theo tên nhóm hiển thị (nhóm con ghi "Cha / Con").
+    const byGroupMap = {};
+    env.forEach((g) => {
+      const key = groupName(g.groupId);
+      if (!byGroupMap[key]) byGroupMap[key] = { name: key, count: 0, total: 0 };
+      byGroupMap[key].count += 1;
+      byGroupMap[key].total += g.amount;
+    });
+    const byGroup = Object.values(byGroupMap).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'vi'));
+    // Theo mệnh giá: khớp đúng 200K/300K/500K/1M, còn lại vào "Khác" (kể cả phong bì ngoài danh sách).
+    const byDenom = ENVELOPE_DENOMS.map((d) => ({ label: DB.formatAmount(d) + 'đ', count: 0, total: 0 }));
+    const otherDenom = { label: 'Khác', count: 0, total: 0 };
+    env.concat(outsideEnvelopes.map((x) => ({ amount: x.amount }))).forEach((g) => {
+      const i = ENVELOPE_DENOMS.indexOf(g.amount);
+      const r = i >= 0 ? byDenom[i] : otherDenom;
+      r.count += 1; r.total += g.amount;
+    });
+    const top = env.slice().sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' })).slice(0, 5);
+    const missing = guests.filter((g) => g.amount === null || g.amount === undefined).sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
+    const chi = chiThuItems.filter((x) => x.kind === 'chi').reduce((s, x) => s + x.amount, 0);
+    const duKien = chiThuItems.filter((x) => x.kind === 'du-kien').reduce((s, x) => s + x.amount, 0);
+    return { env, totals, byGroup, byDenom, otherDenom, top, missing, chi, duKien, remain: totals.all.total - chi - duKien };
+  }
+  function renderEnvelopeSummary() {
+    const s = calcEnvelopeSummary();
+    const row = (label, value) => '<div><span>' + esc(label) + '</span><b>' + value + '</b></div>';
+    const money = (n) => DB.formatAmount(n) + ' VNĐ';
+    $('#envSumOverview').innerHTML =
+      '<div class="chi-thu-stat"><b>' + s.totals.all.count + '</b><span>Phong bì</span></div>' +
+      '<div class="chi-thu-stat"><b>' + money(s.totals.all.total) + '</b><span>Tổng tiền</span></div>' +
+      '<div class="chi-thu-stat"><b>' + (s.totals.all.count ? money(s.totals.avg) : '—') + '</b><span>Trung bình/phong bì</span></div>' +
+      '<div class="chi-thu-stat"><b>' + s.missing.length + '</b><span>Chưa nhập tiền</span></div>';
+    $('#envSumBySide').innerHTML =
+      row('Nhà trai', s.totals.trai.count + ' phong bì • ' + money(s.totals.trai.total)) +
+      row('Nhà gái', s.totals.gai.count + ' phong bì • ' + money(s.totals.gai.total)) +
+      row('Ngoài danh sách', s.totals.outside.count + ' phong bì • ' + money(s.totals.outside.total));
+    $('#envSumByGroup').innerHTML = s.byGroup.length
+      ? s.byGroup.map((g) => row(g.name, g.count + ' phong bì • ' + money(g.total) + ' (TB ' + money(Math.round(g.total / g.count)) + ')')).join('')
+      : '<div class="muted small">Chưa có phong bì nào.</div>';
+    $('#envSumByDenom').innerHTML = s.byDenom.map((d) => row(d.label, d.count + ' phong bì • ' + money(d.total))).join('') +
+      (s.otherDenom.count ? row('Khác', s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total)) : '');
+    $('#envSumTop').innerHTML = s.top.length
+      ? s.top.map((g, i) => row((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + ')', money(g.amount))).join('')
+      : '<div class="muted small">Chưa có phong bì nào.</div>';
+    $('#envSumMissingCount').textContent = s.missing.length ? '(' + s.missing.length + ' khách)' : '';
+    $('#envSumMissing').innerHTML = s.missing.length
+      ? s.missing.map((g) => '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + esc(g.name) + '<small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + '</small></button>').join('')
+      : '<div class="muted small">Đã nhập đủ tiền cho tất cả khách.</div>';
+    $('#envSumClose').innerHTML =
+      row('Tổng phong bì', money(s.totals.all.total)) +
+      row('Tổng chi đã chi', '− ' + money(s.chi)) +
+      row('Dự kiến chi', '− ' + money(s.duKien)) +
+      '<div><span>Còn lại</span><b style="color:' + (s.remain < 0 ? '#a33333' : '#2f5f7d') + '">' + money(s.remain) + '</b></div>';
+    $('#envOutList').innerHTML = outsideEnvelopes.length
+      ? outsideEnvelopes.map((x) => '<div class="chi-thu-item"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><b>' + esc(x.name) + '</b><div class="muted small">Ngoài danh sách</div></div>' +
+        '<div style="text-align:right;white-space:nowrap"><div>' + money(x.amount) + '</div><button type="button" class="text-btn danger" data-env-out-del="' + esc(x.id) + '">Xóa</button></div></div></div>').join('')
+      : '<div class="muted small">Chưa có phong bì ngoài danh sách nào.</div>';
+  }
+  function openEnvelopeSummary() { renderEnvelopeSummary(); openOverlay('#envelopeModal'); }
+  function buildEnvelopeSummaryText() {
+    const s = calcEnvelopeSummary();
+    const money = (n) => DB.formatAmount(n) + ' VNĐ';
+    const lines = [];
+    lines.push('Tổng kết phong bì đám cưới');
+    lines.push('Tổng: ' + s.totals.all.count + ' phong bì • ' + money(s.totals.all.total) + ' • Trung bình ' + (s.totals.all.count ? money(s.totals.avg) : '—') + '/phong bì');
+    lines.push('Nhà trai: ' + s.totals.trai.count + ' phong bì • ' + money(s.totals.trai.total));
+    lines.push('Nhà gái: ' + s.totals.gai.count + ' phong bì • ' + money(s.totals.gai.total));
+    lines.push('Ngoài danh sách: ' + s.totals.outside.count + ' phong bì • ' + money(s.totals.outside.total));
+    lines.push('Theo nhóm:');
+    s.byGroup.forEach((g) => lines.push('- ' + g.name + ': ' + g.count + ' phong bì • ' + money(g.total)));
+    lines.push('Theo mệnh giá:');
+    s.byDenom.forEach((d) => lines.push('- ' + d.label + ': ' + d.count + ' phong bì • ' + money(d.total)));
+    if (s.otherDenom.count) lines.push('- Khác: ' + s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total));
+    lines.push('Mừng nhiều nhất:');
+    s.top.forEach((g, i) => lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount)));
+    lines.push('Chưa nhập tiền: ' + s.missing.length + ' khách');
+    s.missing.forEach((g) => lines.push('- ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + ')'));
+    lines.push('Chốt sổ:');
+    lines.push('Tổng phong bì: ' + money(s.totals.all.total));
+    lines.push('Tổng chi: ' + money(s.chi));
+    lines.push('Dự kiến chi: ' + money(s.duKien));
+    lines.push('Còn lại: ' + money(s.remain));
+    return lines.join('\n');
+  }
+  function openEnvelopeExport() {
+    const s = calcEnvelopeSummary();
+    $('#textExportContent').value = buildEnvelopeSummaryText();
+    $('#textExportTitle').textContent = 'Tổng kết phong bì';
+    $('#textExportSummary').textContent = s.totals.all.count + ' phong bì • ' + DB.formatAmount(s.totals.all.total) + ' VNĐ • ' + s.missing.length + ' khách chưa nhập tiền.';
+    openOverlay('#textExportModal');
+  }
+  $('#btnEnvelopeSummary').addEventListener('click', openEnvelopeSummary);
+  $('#btnCloseEnvelope').addEventListener('click', closeAll);
+  $('#btnCloseEnvelopeTop').addEventListener('click', closeAll);
+  $('#btnEnvelopeExport').addEventListener('click', openEnvelopeExport);
+  $('#envOutForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('#envOutName').value.trim();
+    const amount = DB.parseAmount($('#envOutAmount').value);
+    const err = $('#envOutError');
+    if (!name) { err.textContent = 'Nhập tên khách.'; err.hidden = false; return; }
+    if (Number.isNaN(amount) || amount <= 0) { err.textContent = 'Nhập số tiền lớn hơn 0.'; err.hidden = false; return; }
+    err.hidden = true;
+    outsideEnvelopes.push({ id: DB.uid(), name, amount });
+    saveOutsideEnvelopes();
+    $('#envOutName').value = ''; $('#envOutAmount').value = '';
+    renderStats(); renderEnvelopeSummary();
+    toast('Đã thêm phong bì ngoài danh sách.');
+  });
 
   // Cài đặt / sao lưu
   $('#btnSettings').addEventListener('click', () => openOverlay('#settingsModal'));

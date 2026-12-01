@@ -161,6 +161,11 @@ body[data-side="gai"] .group-alt { background: #FFEAF2; }
 .empty { text-align: center; padding: 20px 10px; color: var(--muted); }
 .empty b { color: var(--ink); display: block; font-size: 15px; margin-bottom: 4px; }
 
+/* Tổng kết phong bì */
+#envelopeModal h3 { margin: 14px 0 4px; font-size: 15px; }
+.env-missing { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
+.env-missing small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+
 .fab {
   position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom) + var(--kb-height, 0px));
   max-width: 696px; margin: 0 auto; z-index: 20;

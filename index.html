@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
-<meta name="description" content="Cưới chúng mình — quản lý khách mời, tiền mừng và mừng cho nhà trai và nhà gái, lưu offline trên iPhone.">
+<meta name="description" content="Cưới chúng mình — quản lý khách mời, tiền mừng nhận và tiền mình đi mừng cho nhà trai và nhà gái, lưu offline trên iPhone.">
 <title>Cưới chúng mình</title>
 <link rel="manifest" href="manifest.json">
 <meta name="mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <header class="topbar">
   <div>
     <h1>Cưới chúng mình</h1>
-    <p id="subtitle">Quản lý khách mời • Tiền mừng • Mừng</p>
+    <p id="subtitle">Quản lý khách mời • Tiền mừng nhận • Mình đi mừng</p>
   </div>
   <button class="icon-btn" id="btnSettings" type="button" aria-label="Mở cài đặt">Cài đặt</button>
 </header>
@@ -37,7 +37,7 @@
       <div data-stat="withmoney" role="button" tabindex="0">
         <div class="label" id="statSideLabel">Nhà trai</div>
         <div class="big" id="statTotalMoney">0 VNĐ</div>
-        <div class="label" id="statTotalMoneyCompact">Tổng tiền mừng đã nhập</div>
+        <div class="label" id="statTotalMoneyCompact">Tổng tiền mừng nhận</div>
       </div>
       <div style="text-align:right" data-stat="all" role="button" tabindex="0">
         <div class="label">Tổng khách</div>
@@ -47,20 +47,20 @@
     <div class="stats-grid">
       <div class="stat" data-stat="invited" role="button" tabindex="0"><b id="statInvited">0</b><span>Đã mời</span></div>
       <div class="stat" data-stat="notinvited" role="button" tabindex="0"><b id="statNotInvited">0</b><span>Chưa mời</span></div>
-      <div class="stat" data-stat="withmoney" role="button" tabindex="0"><b id="statWithMoney">0</b><span>Có tiền mừng</span></div>
-      <div class="stat" data-stat="nomoney" role="button" tabindex="0"><b id="statNoMoney">0</b><span>Chưa nhập tiền</span></div>
+      <div class="stat" data-stat="withmoney" role="button" tabindex="0"><b id="statWithMoney">0</b><span>Đã ghi tiền</span></div>
+      <div class="stat" data-stat="nomoney" role="button" tabindex="0"><b id="statNoMoney">0</b><span>Chưa ghi tiền</span></div>
     </div>
     <div class="stats-status">
-      <div class="label" style="margin-bottom:6px">Mình mừng lại</div>
+      <div class="label" style="margin-bottom:6px">Mình đi mừng</div>
       <div id="statusStats" class="status-grid"></div>
-      <button type="button" class="text-btn" id="btnMungLaiTotal" style="margin-top:6px">Tổng tiền mình đã mừng lại: <b id="mlTotalLine">0 VNĐ</b> • <span id="mlCountLine">0 lượt</span> ›</button>
+      <button type="button" class="text-btn" id="btnMungLaiTotal" style="margin-top:6px">Tổng tiền mình đi mừng: <b id="mlTotalLine">0 VNĐ</b> • <span id="mlCountLine">0 lượt</span> ›</button>
     </div>
     <div class="stats-note">
       <button type="button" id="btnToggleCombined">Xem tổng hợp 2 bên ▾</button>
       <div class="combined" id="combinedBox" hidden>
-        <div><span>Tổng tiền mừng nhà trai</span><b id="combinedTrai">0 VNĐ</b></div>
-        <div><span>Tổng tiền mừng nhà gái</span><b id="combinedGai">0 VNĐ</b></div>
-        <div><span>Tổng tiền mừng cả hai bên</span><b id="combinedAll">0 VNĐ</b></div>
+        <div><span>Tổng tiền mừng nhận nhà trai</span><b id="combinedTrai">0 VNĐ</b></div>
+        <div><span>Tổng tiền mừng nhận nhà gái</span><b id="combinedGai">0 VNĐ</b></div>
+        <div><span>Tổng tiền mừng nhận cả hai bên</span><b id="combinedAll">0 VNĐ</b></div>
         <div class="muted small" style="margin-top:4px">Hai danh sách độc lập, không cộng trùng khách.</div>
       </div>
     </div>
@@ -69,7 +69,7 @@
       <div><span>Phong bì Nhà gái</span><b id="envQuickGai">0 phong bì • 0 VNĐ</b></div>
       <div><span>Trung bình mỗi phong bì</span><b id="envQuickAvg">—</b></div>
     </div>
-    <button type="button" class="btn-secondary" id="btnEnvelopeSummary" style="width:100%;min-height:38px;margin-top:8px">Tổng kết phong bì<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Theo bên • nhóm • mệnh giá • từng người đã mừng mình • chưa nhập tiền • chốt sổ.</small></button>
+    <button type="button" class="btn-secondary" id="btnEnvelopeSummary" style="width:100%;min-height:44px;margin-top:8px">Tổng kết phong bì<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Theo bên • nhóm • mệnh giá • từng người đã mừng mình • chưa ghi tiền • chốt sổ.</small></button>
   </section>
 
   <!-- List phẳng theo ô thống kê: hiện ngay dưới thống kê khi bấm ô, không chia theo mục -->
@@ -92,20 +92,23 @@
       <select id="filterInvited" aria-label="Lọc theo trạng thái mời">
         <option value="">Mời: Tất cả</option><option value="da">Đã mời</option><option value="chua">Chưa mời</option>
       </select>
-      <select id="filterReturned" aria-label="Lọc theo trạng thái mừng">
-        <option value="">Mừng: Tất cả</option>
+      <select id="filterReturned" aria-label="Lọc theo mình đi mừng">
+        <option value="">Mình đi mừng: Tất cả</option>
       </select>
     </div>
     <div class="chips" role="group" aria-label="Lọc nhanh trạng thái mời">
       <button class="chip active" type="button" data-invite-filter="">Tất cả</button>
       <button class="chip" type="button" data-invite-filter="chua">Chưa mời</button>
       <button class="chip" type="button" data-invite-filter="da">Đã mời</button>
+      <button class="chip" type="button" id="btnMoreActions" aria-expanded="false">Tùy chọn ▾</button>
+    </div>
+    <div id="moreActionsRow" hidden>
       <button class="chip" type="button" data-collapse-all>Thu gọn / Mở tất cả</button>
       <button class="chip" type="button" id="btnAddGroup">+ Thêm mục mới</button>
     </div>
-    <button type="button" class="btn-secondary" id="btnExportText" style="width:100%;min-height:38px">Xuất Text danh sách đang xem<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Chỉ xuất danh sách đang lọc / đang xem, gồm tên • nhóm • trạng thái mời.</small></button>
-    <button type="button" class="btn-secondary" id="btnExportTextShort" style="width:100%;min-height:38px;margin-top:6px">Xuất Text ngắn gọn<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Chỉ gồm tên nhóm • tên người • tổng số lượng, để copy sang tạo link.</small></button>
-    <p class="muted small" style="margin:0">Chạm 1 lần vào nút trạng thái để đổi. Chạm tên khách để sửa đầy đủ. Chạm “Chi tiết” để nhập nhanh tiền và ghi chú.</p>
+    <button type="button" class="btn-secondary" id="btnExportText" style="width:100%;min-height:44px">Xuất Text danh sách đang xem<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Chỉ xuất danh sách đang lọc / đang xem, gồm tên • nhóm • trạng thái mời.</small></button>
+    <button type="button" class="btn-secondary" id="btnExportTextShort" style="width:100%;min-height:44px;margin-top:6px">Xuất Text ngắn gọn<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Chỉ gồm tên nhóm • tên người • tổng số lượng, để copy sang tạo link.</small></button>
+    <p class="muted small" style="margin:0">Chạm vào ô Đã mời hoặc ô Mình đi mừng để đổi trạng thái. Chạm tên khách để sửa đầy đủ. Chạm “Chi tiết” để nhập nhanh tiền và ghi chú.</p>
   </section>
 
   <div id="activeFilterBar" class="card" hidden style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -119,7 +122,7 @@
     <b>Chưa có khách mời nào</b>
     <span>Bấm “+ Thêm khách” để thêm khách đầu tiên cho bên này.</span>
   </div>
-  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 02/12/2026 10:05</footer>
+  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 03/12/2026 02:17</footer>
 </main>
 
 <div class="fab"><button type="button" id="btnAddGuest">+ Thêm khách</button></div>
@@ -131,7 +134,7 @@
       <h2 style="margin:0">Tổng kết phong bì</h2>
       <button type="button" class="text-btn" id="btnCloseEnvelopeTop" style="white-space:nowrap">Đóng ✕</button>
     </div>
-    <p class="muted small" style="margin:0">Tính từ tiền mừng đã nhập của khách mời cả 2 bên + phong bì ngoài danh sách.</p>
+    <p class="muted small" style="margin:0">Tính từ tiền mừng nhận của khách mời cả 2 bên + phong bì ngoài danh sách.</p>
     <div class="chi-thu-stats" id="envSumOverview"></div>
     <h3>Theo bên</h3>
     <div class="combined" id="envSumBySide" style="margin-top:0"></div>
@@ -140,12 +143,12 @@
     <h3>Theo mệnh giá</h3>
     <div class="combined" id="envSumByDenom" style="margin-top:0"></div>
     <h3>Từng người đã mừng mình <span class="muted small" id="envSumGiversCount"></span></h3>
-    <p class="muted small" style="margin:0 0 6px">Số tiền là phong bì khách mừng mình. Dòng nhỏ là trạng thái mình mừng lại người đó — không tính vào tổng phong bì. Bấm tên khách để mở form sửa tiền. Số tiền mừng lại chi tiết xem trong Sổ mừng lại.</p>
+    <p class="muted small" style="margin:0 0 6px">Số tiền là phong bì khách mừng mình. 'Mình đã mừng cưới' hay 'Mình chưa mừng gì' chỉ là trạng thái trên thẻ khách — cho biết mình đã đi mừng họ dịp nào hay chưa, không phải số tiền. 'Tiền mình đi mừng: X' là số tiền đã đi mừng họ theo Sổ mình đi mừng, không tính vào tổng phong bì. Trạng thái và Sổ ghi riêng nên có thể lệch nhau; Sổ là bản chi tiết. Bấm tên khách để mở form sửa tiền.</p>
     <div id="envSumGivers"></div>
-    <h3>Mình mừng lại</h3>
+    <h3>Mình đi mừng</h3>
     <div class="combined" id="envSumMungLai" style="margin-top:0"></div>
-    <div class="btn-row"><button type="button" class="btn-secondary" id="btnOpenMungLaiFromEnvelope">Mở sổ mừng lại</button></div>
-    <h3>Chưa nhập tiền <span class="muted small" id="envSumMissingCount"></span></h3>
+    <div class="btn-row"><button type="button" class="btn-secondary" id="btnOpenMungLaiFromEnvelope">Mở sổ mình đi mừng</button></div>
+    <h3>Chưa ghi tiền <span class="muted small" id="envSumMissingCount"></span></h3>
     <p class="muted small" style="margin:0 0 6px">Bấm tên khách để mở form nhập tiền ngay.</p>
     <div id="envSumMissing"></div>
     <h3>Chốt sổ</h3>
@@ -154,7 +157,7 @@
     <form id="envOutForm">
       <label for="envOutName">Tên khách *</label>
       <input type="text" id="envOutName" required maxlength="120" placeholder="Ví dụ: Bạn của bố, khách không có trong danh sách…" autocomplete="off">
-      <label for="envOutAmount">Tiền mừng (VNĐ) *</label>
+      <label for="envOutAmount">Tiền mừng nhận (VNĐ) *</label>
       <input type="text" id="envOutAmount" required inputmode="decimal" placeholder="Ví dụ: 500.000" autocomplete="off">
       <div class="btn-row"><button type="submit" class="btn-primary">+ Thêm phong bì</button></div>
       <p class="muted small" id="envOutError" style="color:#a33333" hidden></p>
@@ -199,7 +202,7 @@
     <p id="chiThuFilterNote" class="muted small" style="margin:4px 0 0;color:#2f5f7d" hidden></p>
     <form id="chiThuForm">
       <label for="ctName">Tên mục *</label>
-      <input type="text" id="ctName" required maxlength="80" placeholder="Ví dụ: Thuê rạp, Đặt cỗ, Tiền mừng" autocomplete="off">
+      <input type="text" id="ctName" required maxlength="80" placeholder="Ví dụ: Thuê rạp, Đặt cỗ, Tiền mừng nhận" autocomplete="off">
       <label for="ctAmount">Số tiền *</label>
       <input type="text" id="ctAmount" required inputmode="decimal" placeholder="Ví dụ: 5.000.000" autocomplete="off">
       <div class="quick-row" style="margin-top:8px">
@@ -251,7 +254,7 @@
         <button class="seg" type="button" id="segNotInvited">Chưa mời</button>
         <button class="seg" type="button" id="segInvited">Đã mời</button>
       </div>
-      <label for="fAmount">Tiền mừng (VNĐ)</label>
+      <label for="fAmount">Tiền mừng nhận (VNĐ)</label>
       <input type="text" id="fAmount" inputmode="decimal" autocomplete="off" placeholder="Để trống nếu chưa nhập">
       <div class="hint">Để trống = chưa xác định, khác với 0 đồng. Nhập được dấu chấm hoặc dấu phẩy.</div>
       <div class="quick-row" style="margin-top:8px">
@@ -260,9 +263,9 @@
         <button type="button" data-quick="500000">500K</button>
         <button type="button" data-quick="1000000">1M</button>
       </div>
-      <label>Mình mừng lại</label>
+      <label>Mình đi mừng</label>
       <div id="statusButtons" class="status-grid"></div>
-      <div class="btn-row" style="margin-top:8px"><button type="button" class="btn-secondary" id="btnGuestToMungLai">＋ Ghi vào sổ mừng lại</button></div>
+      <div class="btn-row" style="margin-top:8px"><button type="button" class="btn-secondary" id="btnGuestToMungLai">＋ Ghi vào sổ mình đi mừng</button></div>
       <label for="fNote">Ghi chú</label>
       <textarea id="fNote" maxlength="1000" placeholder="Ví dụ: Đã gửi thiệp, đi cùng vợ/chồng…"></textarea>
       <div class="btn-row">
@@ -274,16 +277,16 @@
   </div>
 </div>
 
-<!-- Sổ mừng lại: tiền mình mừng lại người khác, sổ riêng -->
-<div class="overlay" id="mungLaiModal" role="dialog" aria-modal="true" aria-label="Sổ mừng lại">
+<!-- Sổ mình đi mừng: tiền mình đi mừng người khác, sổ riêng -->
+<div class="overlay" id="mungLaiModal" role="dialog" aria-modal="true" aria-label="Sổ mình đi mừng">
   <div class="sheet">
     <div class="sheet-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-      <h2 style="margin:0">Sổ mừng lại</h2>
+      <h2 style="margin:0">Sổ mình đi mừng</h2>
       <button type="button" class="text-btn" id="btnCloseMungLaiTop" style="white-space:nowrap">Đóng ✕</button>
     </div>
-    <p class="muted small" style="margin:0">Tiền mình mừng lại người khác (cưới / đầy tháng / hiếu / ốm). Sổ riêng — không tính vào tổng kết phong bì, không trừ vào chốt sổ.</p>
+    <p class="muted small" style="margin:0">Tiền mình đi mừng người khác (cưới / đầy tháng / hiếu / ốm). Sổ riêng — không tính vào tổng kết phong bì, không trừ vào chốt sổ.</p>
     <div class="chi-thu-stats">
-      <div class="chi-thu-stat"><b id="mlTotal">0 VNĐ</b><span>Tổng tiền mừng lại</span></div>
+      <div class="chi-thu-stat"><b id="mlTotal">0 VNĐ</b><span>Tổng tiền mình đi mừng</span></div>
       <div class="chi-thu-stat"><b id="mlCount">0</b><span>Số lượt mừng</span></div>
       <div class="chi-thu-stat"><b id="mlPeople">0</b><span>Số người</span></div>
       <div class="chi-thu-stat"><b id="mlAvg">—</b><span>Trung bình/lượt</span></div>
@@ -381,18 +384,21 @@
   <div class="sheet">
     <div class="settings-head sheet-head">
       <h2>Cài đặt</h2>
-      <div style="display:flex;gap:8px">
-        <button type="button" id="btnMungLai" class="chi-thu-icon-btn" aria-label="Sổ mừng lại" title="Sổ mừng lại — tiền mình mừng lại người khác"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#477FA5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="1"/><rect x="3" y="7" width="18" height="3" rx="1"/><path d="M12 7v13"/><path d="M12 7c-3.2 0-4.6-1.6-3.6-3.2C9.4 2.4 12 4.2 12 7Z"/><path d="M12 7c3.2 0 4.6-1.6 3.6-3.2C14.6 2.4 12 4.2 12 7Z"/></svg></button>
-        <button type="button" id="btnChiThu" class="chi-thu-icon-btn" aria-label="Tính tổng Chi Thu đám cưới" title="Tính tổng Chi / Thu đám cưới"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#477FA5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></button>
-      </div>
     </div>
     <div class="warning">Dữ liệu đang lưu cục bộ trên máy này. Hãy sao lưu khi đổi máy hoặc cài lại trình duyệt. Dữ liệu không tự đồng bộ giữa 2 iPhone.</div>
-    <div class="settings-list" style="margin-top:12px">
-      <button type="button" id="btnExport">Xuất sao lưu (JSON)<small>Gồm cả nhà trai và nhà gái, tất cả nhóm, trạng thái và sổ mừng lại.</small></button>
-      <button type="button" id="btnImport">Nhập sao lưu (JSON)<small>Chọn file đã xuất trước đó. Sẽ hỏi gộp hay thay thế.</small></button>
+    <h3 style="margin:16px 0 8px">Sao lưu &amp; Khôi phục</h3>
+    <div class="settings-list">
+      <button type="button" id="btnExport">Xuất sao lưu (JSON)<small>Gồm cả nhà trai và nhà gái, tất cả nhóm, trạng thái, sổ mình đi mừng, Thu chi và Phong bì ngoài danh sách.</small></button>
+      <p id="backupSizeInfo" class="muted small"></p>
+      <button type="button" id="btnImport">Nhập sao lưu (JSON)<small>Chọn file đã xuất trước đó. Sẽ hỏi gộp hay thay thế. File cũ vẫn nhập được.</small></button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
-      <button type="button" id="btnMusic" disabled>Nhạc nền — Sắp ra mắt<small>Chưa triển khai, không tự phát nhạc.</small></button>
-      <button type="button" id="btnBg" disabled>Ảnh nền — Sắp ra mắt<small>Chưa triển khai, giao diện hiện tại ưu tiên dễ đọc.</small></button>
+      <button type="button" id="btnUndoReplace" hidden>Hoàn tác lần thay thế gần nhất<small id="undoInfo">Chưa có bản chụp nào trước lần thay thế.</small></button>
+      <button type="button" id="btnClearUndo">Xóa bản chụp trước lần thay thế<small>Chỉ xóa bản chụp trong máy, không xóa dữ liệu hiện tại. Xóa rồi thì không hoàn tác lần thay thế gần nhất được nữa.</small></button>
+    </div>
+    <h3 style="margin:16px 0 8px">Mở sổ tiền</h3>
+    <div class="settings-list">
+      <button type="button" id="btnMungLai">Sổ mình đi mừng<small>Tiền mình đi mừng người khác (cưới / đầy tháng / hiếu / ốm). Sổ riêng — không tính vào tổng kết phong bì, không trừ vào chốt sổ.</small></button>
+      <button type="button" id="btnChiThu">Chi / Thu đám cưới<small>Thu chi chung cho cả đám cưới, không tách Nhà trai / Nhà gái. Số liệu lưu trên máy này.</small></button>
     </div>
     <p class="muted small">Không cần tài khoản, không gửi dữ liệu khách mời ra ngoài, không quảng cáo, không theo dõi.</p>
     <div class="btn-row"><button class="btn-secondary" type="button" id="btnCloseSettings">Đóng</button></div>
@@ -404,12 +410,14 @@
   <div class="sheet">
     <h2>Nhập sao lưu</h2>
     <p id="importSummary" class="muted"></p>
+    <p id="importReplaceNote" class="muted small" style="color:#2f5f7d" hidden></p>
     <div class="btn-row" style="flex-direction:column">
       <button class="btn-primary" type="button" id="btnImportMerge">Gộp vào dữ liệu hiện tại</button>
-      <button class="btn-danger" type="button" id="btnImportReplace">Thay thế toàn bộ dữ liệu</button>
+      <button class="btn-danger" type="button" id="btnImportReplace">1. Tải sao lưu hiện có và chuẩn bị thay thế</button>
+      <button class="btn-danger" type="button" id="btnImportReplaceConfirm" hidden>2. Thay thế ngay</button>
       <button class="btn-secondary" type="button" id="btnImportCancel">Hủy, giữ nguyên dữ liệu</button>
     </div>
-    <p class="muted small">Thay thế sẽ xóa toàn bộ khách và nhóm hiện tại trước khi nhập file. Hãy chắc chắn bạn đã có bản sao lưu khác nếu cần.</p>
+    <p class="muted small">Thay thế: bấm nút 1 để chụp toàn bộ dữ liệu vào trong máy và bấm tải file sao lưu hiện có trước, rồi mới bấm nút 2. File cũ thiếu Thu chi hoặc Phong bì ngoài thì hai mục đó được giữ nguyên, không bị xóa. Sau khi thay thế, vào Cài đặt để Hoàn tác nếu cần.</p>
   </div>
 </div>
 

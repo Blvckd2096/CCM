@@ -66,6 +66,35 @@
     return tx(store, 'readwrite', (os) => os.clear());
   }
 
+  // Vòng 2: thay thế toàn bộ khách + nhóm trong MỘT giao dịch IndexedDB.
+  // Xóa rồi ghi trong cùng transaction: lỗi ở bước nào thì transaction
+  // abort và dữ liệu cũ còn nguyên, không bao giờ xóa xong rồi ghi dở.
+  // Chỉ dùng cho Thay thế sau khi file đã kiểm tra toàn bộ. Trả về
+  // promise chỉ resolve khi transaction complete, reject khi abort/lỗi.
+  function replaceAll(newGroups, newGuests) {
+    return openDB().then((db) => new Promise((resolve, reject) => {
+      let done = false;
+      const fail = (err) => { if (!done) { done = true; reject(err || new Error('Không ghi được dữ liệu.')); } };
+      const t = db.transaction(['guests', 'groups'], 'readwrite');
+      t.oncomplete = () => { if (!done) { done = true; resolve(true); } };
+      t.onerror = () => fail(t.error || new Error('Không ghi được dữ liệu.'));
+      t.onabort = () => fail(t.error || new Error('Đã hủy ghi dữ liệu, dữ liệu cũ còn nguyên.'));
+      try {
+        const gs = t.objectStore('guests');
+        const gr = t.objectStore('groups');
+        const c1 = gs.clear();
+        const c2 = gr.clear();
+        c1.onerror = () => { try { t.abort(); } catch (e) {} };
+        c2.onerror = () => { try { t.abort(); } catch (e) {} };
+        (newGroups || []).forEach((g) => { const r = gr.put(g); r.onerror = () => { try { t.abort(); } catch (e) {} }; });
+        (newGuests || []).forEach((g) => { const r = gs.put(g); r.onerror = () => { try { t.abort(); } catch (e) {} }; });
+      } catch (err) {
+        try { t.abort(); } catch (e) {}
+        fail(err);
+      }
+    }));
+  }
+
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
@@ -126,7 +155,7 @@
   }
 
   window.CuoiDB = {
-    openDB, getAll, put, del, clear, uid, nowISO,
+    openDB, getAll, put, del, clear, replaceAll, uid, nowISO,
     parseAmount, formatAmount, formatCompact, validateGuest, ensureDefaultGroups,
     DEFAULT_GROUPS,
     getAllGuests: () => getAll('guests'),

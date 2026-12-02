@@ -52,6 +52,17 @@
   let editingGroup = null;
   let newGroupParentId = null; // khi bấm + Mục con, mục mới sẽ là con của mục này
   let pendingImport = null;
+  // Vòng 2 — an toàn dữ liệu: sao lưu version 2, bản chụp trong máy + Hoàn tác.
+  const BACKUP_VERSION = 2;
+  const UNDO_KEY = 'cuoi_hoan_tac_thay_the';
+  let pendingImportValidated = null;
+  let replaceReady = false; // đã chụp trong máy + đã báo tên file tải, mới cho thay thế
+  let replaceDownloadName = '';
+  let lastSnapshotError = ''; // lý do chụp trong máy thất bại lần gần nhất
+  // Ghi LocalStorage mà NÉM lỗi ra ngoài (khác các hàm save* vốn nuốt lỗi).
+  // Chỉ dùng ở đường Thay thế/Hoàn tác để lỗi đầy bộ nhớ được phát hiện
+  // và khôi phục, thay vì lặng lẽ lệch dữ liệu.
+  function setLSOrThrow(key, value) { localStorage.setItem(key, value); }
   let confirmCallback = null;
   let confirmCancelCallback = null;
   let saving = false;
@@ -93,7 +104,7 @@
   }
 
   const DEFAULT_STATUSES = [
-    { id: 'cho', label: 'Mình chưa mừng dịp gì' },
+    { id: 'cho', label: 'Mình chưa mừng gì' },
     { id: 'da', label: 'Mình đã mừng cưới' },
     { id: 'thang', label: 'Chơi đầy tháng' },
     { id: 'hieu', label: 'Đám hiếu' },
@@ -114,7 +125,7 @@
     return list[(i + 1) % list.length].id;
   }
 
-  // Phong bì = khách đã nhập tiền mừng lớn hơn 0. Tiền 0đ (nhập tay) không tính là phong bì.
+  // Phong bì = khách đã ghi tiền mừng lớn hơn 0. Tiền 0đ (nhập tay) không tính là phong bì.
   function envelopeTotals() {
     const env = guests.filter((g) => g.amount !== null && g.amount !== undefined && g.amount > 0);
     const per = (list) => ({ count: list.length, total: list.reduce((s, g) => s + g.amount, 0) });
@@ -143,7 +154,7 @@
     const gai = calcStats(guestsFor('gai'));
     $('#statSideLabel').textContent = sideName(side);
     $('#statTotalMoney').textContent = DB.formatAmount(st.totalMoney) + ' VNĐ';
-    $('#statTotalMoneyCompact').textContent = 'Tổng tiền mừng đã nhập • ' + DB.formatCompact(st.totalMoney);
+    $('#statTotalMoneyCompact').textContent = 'Tổng tiền mừng nhận • ' + DB.formatCompact(st.totalMoney);
     $('#statTotalGuests').textContent = st.total;
     $('#statInvited').textContent = st.invited;
     $('#statNotInvited').textContent = st.notInvited;
@@ -179,7 +190,7 @@
   function renderStatusFilter() {
     const sel = $('#filterReturned');
     const prev = filters.returned;
-    sel.innerHTML = '<option value="">Mừng: Tất cả</option>' + getAllStatuses().map((s) =>
+    sel.innerHTML = '<option value="">Mình đi mừng: Tất cả</option>' + getAllStatuses().map((s) =>
       '<option value="' + esc(s.id) + '"' + (s.id === prev ? ' selected' : '') + '>' + esc(s.label) + '</option>').join('');
     if (prev && !getAllStatuses().some((s) => s.id === prev)) { filters.returned = ''; sel.value = ''; }
   }
@@ -212,6 +223,24 @@
     return list.sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
   }
 
+  // Ket noi A: mo trang thiep tay (DT-v2) voi ten/xung ho/ben dien san qua URL.
+  // Chi truyen 3 truong nay — khong tien, khong ghi chu, khong trang thai
+  // "Da moi" (trang thai dong bo qua Sheet o buoc sau). window.CuoiThiepTayBase
+  // chi de test tro sang ban local; tren ban live luon dung THIEP_TAY_BASE.
+  const THIEP_TAY_BASE = 'https://blvckd2096.github.io/DT-v2/thiep-tay-sua-ten.html';
+  const THIEP_HONORIFICS = ['Gia đình anh chị', 'Gia đình', 'Anh chị', 'Anh', 'Chị', 'Ông', 'Bà', 'Bác', 'Cô', 'Chú', 'Thầy', 'Bạn', 'Em', 'Quý khách'];
+  function splitHonorific(name) {
+    const n = String(name || '').trim().replace(/\s+/g, ' ');
+    for (const h of THIEP_HONORIFICS) {
+      if (n.toLowerCase().startsWith(h.toLowerCase() + ' ')) return { honorific: h, name: n.slice(h.length + 1).trim() };
+    }
+    return { honorific: 'Bạn', name: n };
+  }
+  function thiepTayUrl(g) {
+    const s = splitHonorific(g.name);
+    const base = (typeof window !== 'undefined' && window.CuoiThiepTayBase) || THIEP_TAY_BASE;
+    return base + '?ten=' + encodeURIComponent(s.name.slice(0, 120)) + '&xung=' + encodeURIComponent(s.honorific) + '&ben=' + encodeURIComponent(g.side === 'gai' ? 'gai' : 'trai');
+  }
   function guestCardHTML(g) {
     const moneyVal = g.amount === null || g.amount === undefined ? '' : DB.formatAmount(g.amount);
     const notePreview = (g.note || '').trim();
@@ -220,16 +249,17 @@
     '<article class="guest" data-guest-id="' + esc(g.id) + '">' +
       '<div class="guest-top">' +
         '<div style="min-width:0"><div class="guest-name"><button type="button" data-edit="' + esc(g.id) + '">' + esc(g.name) + '</button></div>' +
-        '<div class="guest-sub">' + esc(groupName(g.groupId)) + (g.peopleCount ? ' • ' + g.peopleCount + ' người' : '') + (g.amount === null ? ' • Chưa nhập tiền' : ' • ' + DB.formatAmount(g.amount) + ' VNĐ') + '</div></div>' +
+        '<div class="guest-sub">' + esc(groupName(g.groupId)) + (g.peopleCount ? ' • ' + g.peopleCount + ' người' : '') + (g.amount === null ? ' • Chưa ghi tiền' : ' • ' + DB.formatAmount(g.amount) + ' VNĐ') + '</div></div>' +
         '<button type="button" class="pill ' + (g.invited ? 'invited' : 'notinvited') + '" data-toggle-invite="' + esc(g.id) + '">' + (g.invited ? 'Đã mời' : 'Chưa mời') + '</button>' +
       '</div>' +
       '<div class="guest-middle">' +
-        '<div class="money-wrap"><input type="text" inputmode="decimal" data-money="' + esc(g.id) + '" value="' + esc(moneyVal) + '" placeholder="Tiền mừng" aria-label="Tiền mừng của ' + esc(g.name) + '"><span>VNĐ</span></div>' +
+        '<div class="money-wrap"><input type="text" inputmode="decimal" data-money="' + esc(g.id) + '" value="' + esc(moneyVal) + '" placeholder="Tiền mừng nhận" aria-label="Tiền mừng nhận của ' + esc(g.name) + '"><span>VNĐ</span></div>' +
         '<button type="button" class="pill ' + returnedClass(g.returned) + '" data-toggle-returned="' + esc(g.id) + '">' + returnedLabel(g.returned) + '</button>' +
       '</div>' +
       (shortNote ? '<div class="note-preview">' + esc(shortNote) + '</div>' : '') +
       '<div class="guest-actions"><button type="button" class="text-btn" data-expand="' + esc(g.id) + '">Chi tiết ▾</button>' +
       '<button type="button" class="text-btn" data-edit="' + esc(g.id) + '">Sửa</button>' +
+      '<a class="text-btn" href="' + esc(thiepTayUrl(g)) + '" target="_blank" rel="noopener">Tạo thiệp</a>' +
       '<button type="button" class="text-btn danger" data-delete="' + esc(g.id) + '">Xóa</button></div>' +
       '<div class="guest-detail" data-detail="' + esc(g.id) + '">' +
         '<label>Nhập nhanh</label><div class="quick-row">' +
@@ -264,11 +294,14 @@
         '<div class="count">' + invitedInGroup + '/' + allInGroup.length + ' đã mời' + (collapsed ? ' • Đã thu gọn' : '') + '</div></div>' +
         '<div class="group-actions">' +
           '<button type="button" class="mini-btn" data-group-collapse="' + esc(gr.id) + '" aria-label="' + (collapsed ? 'Mở rộng mục' : 'Thu gọn mục') + '">' + (collapsed ? '▸' : '▾') + '</button>' +
-          '<button type="button" class="mini-btn" data-group-up="' + esc(gr.id) + '" aria-label="Đưa mục con lên trên">↑</button>' +
-          '<button type="button" class="mini-btn" data-group-down="' + esc(gr.id) + '" aria-label="Đưa mục con xuống dưới">↓</button>' +
+          '<button type="button" class="mini-btn thao-tac-btn" data-group-menu="' + esc(gr.id) + '" aria-expanded="false" aria-label="Thao tác nhóm “' + esc(gr.name) + '”">Thao tác nhóm ▾</button>' +
+        '</div></div>' +
+        '<div class="group-menu" data-group-menu-panel="' + esc(gr.id) + '" hidden>' +
+          '<button type="button" class="mini-btn" data-group-up="' + esc(gr.id) + '" aria-label="Đưa mục con lên trên">↑ Lên</button>' +
+          '<button type="button" class="mini-btn" data-group-down="' + esc(gr.id) + '" aria-label="Đưa mục con xuống dưới">↓ Xuống</button>' +
           '<button type="button" class="mini-btn" data-group-rename="' + esc(gr.id) + '">Đổi tên</button>' +
           '<button type="button" class="mini-btn danger" data-group-delete="' + esc(gr.id) + '">Xóa mục</button>' +
-        '</div></div>';
+        '</div>';
       h += '<div class="subgroup-body"' + (collapsed ? ' hidden' : '') + '>';
       if (list.length === 0) h += '<p class="muted small" style="padding:0 2px">Chưa có khách trong mục này.</p>';
       else h += list.map(guestCardHTML).join('');
@@ -292,12 +325,15 @@
         '<div class="count">' + invitedInGroup + '/' + allInGroup.length + ' đã mời' + (collapsed ? ' • Đã thu gọn' : '') + '</div></div>' +
         '<div class="group-actions">' +
           '<button type="button" class="mini-btn" data-group-collapse="' + esc(gr.id) + '" aria-label="' + (collapsed ? 'Mở rộng mục' : 'Thu gọn mục') + '">' + (collapsed ? '▸' : '▾') + '</button>' +
-          '<button type="button" class="mini-btn" data-group-up="' + esc(gr.id) + '" aria-label="Đưa nhóm lên trên">↑</button>' +
-          '<button type="button" class="mini-btn" data-group-down="' + esc(gr.id) + '" aria-label="Đưa nhóm xuống dưới">↓</button>' +
+          '<button type="button" class="mini-btn thao-tac-btn" data-group-menu="' + esc(gr.id) + '" aria-expanded="false" aria-label="Thao tác nhóm “' + esc(gr.name) + '”">Thao tác nhóm ▾</button>' +
+        '</div></div>' +
+        '<div class="group-menu" data-group-menu-panel="' + esc(gr.id) + '" hidden>' +
+          '<button type="button" class="mini-btn" data-group-up="' + esc(gr.id) + '" aria-label="Đưa nhóm lên trên">↑ Lên</button>' +
+          '<button type="button" class="mini-btn" data-group-down="' + esc(gr.id) + '" aria-label="Đưa nhóm xuống dưới">↓ Xuống</button>' +
           '<button type="button" class="mini-btn" data-group-rename="' + esc(gr.id) + '">Đổi tên</button>' +
           '<button type="button" class="mini-btn danger" data-group-delete="' + esc(gr.id) + '">Xóa mục</button>' +
           '<button type="button" class="mini-btn" data-group-add-child="' + esc(gr.id) + '">+ Mục con</button>' +
-        '</div></div>';
+        '</div>';
       html += '<div class="group-body"' + (collapsed ? ' hidden' : '') + '>';
       if (directList.length > 0) html += directList.map(guestCardHTML).join('');
       else if (children.length === 0) html += '<p class="muted small" style="padding:0 2px">Chưa có khách trong nhóm này.</p>';
@@ -324,8 +360,8 @@
     if (filters.invited === 'da') parts.push('Đã mời');
     if (filters.invited === 'chua') parts.push('Chưa mời');
     if (filters.returned) parts.push(returnedLabel(filters.returned));
-    if (filters.money === 'co') parts.push('Có tiền mừng');
-    if (filters.money === 'chua') parts.push('Chưa nhập tiền');
+    if (filters.money === 'co') parts.push('Có tiền mừng nhận');
+    if (filters.money === 'chua') parts.push('Chưa ghi tiền');
     if (filters.search) parts.push('Tìm: ' + filters.search);
     if (parts.length === 0) { bar.hidden = true; return; }
     bar.hidden = false;
@@ -336,8 +372,8 @@
     if (stat === 'all') return 'Tất cả khách';
     if (stat === 'invited') return 'Đã mời';
     if (stat === 'notinvited') return 'Chưa mời';
-    if (stat === 'withmoney') return 'Có tiền mừng';
-    if (stat === 'nomoney') return 'Chưa nhập tiền';
+    if (stat === 'withmoney') return 'Có tiền mừng nhận';
+    if (stat === 'nomoney') return 'Chưa ghi tiền';
     if (stat.startsWith('status:')) return returnedLabel(stat.slice(7));
     return 'Tất cả khách';
   }
@@ -637,6 +673,20 @@
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    // Bấm một nút trong hàng "Thao tác" của nhóm (hoặc của thanh công cụ)
+    // thì đóng hàng đó lại; thao tác vẫn chạy tiếp ở các nhánh dưới.
+    const menuPanel = t.closest('.group-menu');
+    if (menuPanel) {
+      menuPanel.hidden = true;
+      const tg = document.querySelector('[data-group-menu="' + CSS.escape(menuPanel.dataset.groupMenuPanel) + '"]');
+      if (tg) { tg.textContent = 'Thao tác nhóm ▾'; tg.setAttribute('aria-expanded', 'false'); }
+    }
+    const moreRow = t.closest('#moreActionsRow');
+    if (moreRow) {
+      moreRow.hidden = true;
+      const mb = $('#btnMoreActions');
+      if (mb) { mb.textContent = 'Tùy chọn ▾'; mb.setAttribute('aria-expanded', 'false'); }
+    }
     const id = (attr) => t.dataset[attr];
     if (t.dataset.tab) {
       closeStatDetailView();
@@ -736,6 +786,19 @@
       Promise.all([DB.saveGroup(a), DB.saveGroup(b)]).then(renderAll);
       return;
     }
+    if (t.dataset.groupMenu !== undefined) {
+      const gid = t.dataset.groupMenu;
+      const panel = document.querySelector('[data-group-menu-panel="' + CSS.escape(gid) + '"]');
+      if (!panel) return;
+      const willOpen = panel.hidden;
+      // Đóng các hàng thao tác khác để màn hình không dài thêm.
+      $$('.group-menu').forEach((p) => { p.hidden = true; });
+      $$('[data-group-menu]').forEach((b) => { b.textContent = 'Thao tác nhóm ▾'; b.setAttribute('aria-expanded', 'false'); });
+      panel.hidden = !willOpen;
+      t.textContent = willOpen ? 'Thao tác nhóm ▴' : 'Thao tác nhóm ▾';
+      t.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      return;
+    }
     if (id('groupCollapse')) {
       const gid = id('groupCollapse');
       const section = document.querySelector('[data-group-section="' + CSS.escape(gid) + '"]');
@@ -830,6 +893,20 @@
     }
   });
 
+  // Bấm ra ngoài hàng "Thao tác" thì đóng hàng đó lại.
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.group-menu, [data-group-menu]')) {
+      $$('.group-menu').forEach((p) => { p.hidden = true; });
+      $$('[data-group-menu]').forEach((b) => { b.textContent = 'Thao tác nhóm ▾'; b.setAttribute('aria-expanded', 'false'); });
+    }
+    if (!e.target.closest('#moreActionsRow, #btnMoreActions')) {
+      const row = $('#moreActionsRow');
+      if (row) row.hidden = true;
+      const mb = $('#btnMoreActions');
+      if (mb) { mb.textContent = 'Tùy chọn ▾'; mb.setAttribute('aria-expanded', 'false'); }
+    }
+  });
+
   // Bấm ô thống kê -> lọc và sổ ra danh sách khách thuộc ô đó, xếp A → Z (renderList đã xếp A → Z).
   // Bấm lại vào cùng 1 ô thì bỏ lọc ô đó. Bấm ô khác thì đổi sang lọc ô đó.
   document.addEventListener('click', (e) => {
@@ -849,8 +926,8 @@
       filters.invited = ''; filters.returned = ''; filters.money = '';
       if (stat === 'invited') { filters.invited = prevInvited === 'da' ? '' : 'da'; label = 'Đã mời'; }
       else if (stat === 'notinvited') { filters.invited = prevInvited === 'chua' ? '' : 'chua'; label = 'Chưa mời'; }
-      else if (stat === 'withmoney') { filters.money = prevMoney === 'co' ? '' : 'co'; label = 'Có tiền mừng'; }
-      else if (stat === 'nomoney') { filters.money = prevMoney === 'chua' ? '' : 'chua'; label = 'Chưa nhập tiền'; }
+      else if (stat === 'withmoney') { filters.money = prevMoney === 'co' ? '' : 'co'; label = 'Có tiền mừng nhận'; }
+      else if (stat === 'nomoney') { filters.money = prevMoney === 'chua' ? '' : 'chua'; label = 'Chưa ghi tiền'; }
       else if (stat.startsWith('status:')) {
         const sid = stat.slice(7);
         filters.returned = prevReturned === sid ? '' : sid;
@@ -1015,6 +1092,13 @@
     }).catch(() => { saving = false; $('#btnSaveGuest').disabled = false; });
   });
 
+  $('#btnMoreActions').addEventListener('click', () => {
+    const row = $('#moreActionsRow');
+    const willOpen = row.hidden;
+    row.hidden = !willOpen;
+    $('#btnMoreActions').textContent = willOpen ? 'Tùy chọn ▴' : 'Tùy chọn ▾';
+    $('#btnMoreActions').setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  });
   $('#btnAddGroup').addEventListener('click', () => {
     editingGroup = null; newGroupParentId = null;
     $('#groupModalTitle').textContent = 'Thêm mục mới';
@@ -1137,8 +1221,8 @@
     $('#ctName').focus();
   }
 
-  // ---------- Sổ mừng lại (Phương án B): tiền mình mừng lại người khác, sổ riêng ----------
-  // Mỗi lượt mừng lại là 1 dòng: {id, guestId (null nếu người ngoài danh sách), name, occasion, amount, date 'YYYY-MM-DD', note, createdAt}.
+  // ---------- Sổ mình đi mừng (Phương án B): tiền mình đi mừng người khác, sổ riêng ----------
+  // Mỗi lượt đi mừng là 1 dòng: {id, guestId (null nếu người ngoài danh sách), name, occasion, amount, date 'YYYY-MM-DD', note, createdAt}.
   // Không tính vào tổng kết phong bì, không trừ vào chốt sổ. Lưu LocalStorage như Chi/Thu.
   let mungLaiItems = [];
   try {
@@ -1147,15 +1231,11 @@
   } catch (e) { mungLaiItems = []; }
   function saveMungLai() { try { localStorage.setItem('cuoi_mung_lai', JSON.stringify(mungLaiItems)); } catch (e) {} }
   function mungLaiOccasions() { return getAllStatuses().filter((s) => s.id !== 'cho'); }
+  // Ten dip dung chung mot dang voi nhan trang thai: 'da' la dip cuoi, nhan
+  // trang thai "Mình đã mừng cưới" va ten dip la mot — khong goi tat rieng.
   function occasionShort(id) {
-    if (id === 'da') return 'Mừng cưới';
-    if (id === 'thang') return 'Đầy tháng';
-    if (id === 'hieu') return 'Đám hiếu';
-    if (id === 'om') return 'Thăm ốm';
     const s = getAllStatuses().find((x) => x.id === id);
-    if (!s) return 'Khác';
-    const short = s.label.replace(/^Mình đã\s+/i, '');
-    return short ? short.charAt(0).toUpperCase() + short.slice(1) : 'Khác';
+    return s ? s.label : 'Khác';
   }
   function resolveGuestByName(name) {
     const q = String(name || '').trim();
@@ -1203,7 +1283,7 @@
     $('#mlAvg').textContent = s.count ? money(s.avg) : '—';
     $('#mlByOccasion').innerHTML = s.byOccasion.length
       ? s.byOccasion.map((o) => '<div><span>' + esc(occasionShort(o.id)) + '</span><b>' + o.count + ' lượt • ' + money(o.total) + '</b></div>').join('')
-      : '<div class="muted small">Chưa có lượt mừng lại nào.</div>';
+      : '<div class="muted small">Chưa có lượt đi mừng nào.</div>';
     const sel = $('#mlFilterOccasion');
     sel.innerHTML = '<option value="">Dịp: Tất cả</option>' + mungLaiOccasions().map((o) =>
       '<option value="' + esc(o.id) + '"' + (o.id === mlFilterOcc ? ' selected' : '') + '>' + esc(occasionShort(o.id)) + '</option>').join('');
@@ -1216,7 +1296,7 @@
     visible.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const listEl = $('#mlList');
     if (!mungLaiItems.length) {
-      listEl.innerHTML = '<div class="card empty"><b>Chưa có lượt mừng lại nào</b><span>Thêm lượt đầu tiên ở trên.</span></div>';
+      listEl.innerHTML = '<div class="card empty"><b>Chưa có lượt đi mừng nào</b><span>Thêm lượt đầu tiên ở trên.</span></div>';
       return;
     }
     if (!visible.length) {
@@ -1280,7 +1360,9 @@
       .map((x) => ({ id: x.id || DB.uid(), guestId: typeof x.guestId === 'string' ? x.guestId : null, name: String(x.name).trim(), occasion: x.occasion, amount: x.amount, date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') ? x.date : todayLocalISO(), note: x.note || '', createdAt: x.createdAt || DB.nowISO() }));
   }
   function restoreMungLaiFromImport(data, replace) {
-    const clean = sanitizeMungLaiList(data ? data.mungLai : null);
+    // Vòng 2: file không có mục mungLai (file v1 cũ) thì GIỮ NGUYÊN, không xóa.
+    if (!data || !Array.isArray(data.mungLai)) return;
+    const clean = sanitizeMungLaiList(data.mungLai);
     if (replace) {
       mungLaiItems = clean;
     } else {
@@ -1290,9 +1372,9 @@
     saveMungLai();
   }
 
-  // ---------- Chuyển nhanh từ trạng thái đã mừng sang Sổ mừng lại ----------
+  // ---------- Chuyển nhanh từ trạng thái đã mừng sang Sổ mình đi mừng ----------
   // Ứng viên: khách có trạng thái đã mừng (cưới / đầy tháng / hiếu / ốm / tự thêm)
-  // mà chưa có lượt mừng lại cùng dịp đó trong sổ. Ngày để trống (không nhớ ngày).
+  // mà chưa có lượt đi mừng cùng dịp đó trong sổ. Ngày để trống (không nhớ ngày).
   let mlMigrateRows = [];
   function mlMigrateCandidates() {
     const occIds = new Set(mungLaiOccasions().map((s) => s.id));
@@ -1377,7 +1459,7 @@
       '<div class="chi-thu-stat"><b>' + s.totals.all.count + '</b><span>Phong bì</span></div>' +
       '<div class="chi-thu-stat"><b>' + money(s.totals.all.total) + '</b><span>Tổng tiền</span></div>' +
       '<div class="chi-thu-stat"><b>' + (s.totals.all.count ? money(s.totals.avg) : '—') + '</b><span>Trung bình/phong bì</span></div>' +
-      '<div class="chi-thu-stat"><b>' + s.missing.length + '</b><span>Chưa nhập tiền</span></div>';
+      '<div class="chi-thu-stat"><b>' + s.missing.length + '</b><span>Chưa ghi tiền</span></div>';
     $('#envSumBySide').innerHTML =
       row('Nhà trai', s.totals.trai.count + ' phong bì • ' + money(s.totals.trai.total)) +
       row('Nhà gái', s.totals.gai.count + ' phong bì • ' + money(s.totals.gai.total)) +
@@ -1391,16 +1473,16 @@
     $('#envSumGivers').innerHTML = s.givers.length
       ? s.givers.map((g, i) => {
           const mlT = mungLaiTotalForGuest(g.id);
-          return '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + (i + 1) + '. ' + esc(g.name) + '<span style="float:right;font-weight:700;color:#2f5f7d">' + money(g.amount) + '</span><small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + ' • ' + esc(returnedLabel(g.returned)) + (mlT > 0 ? ' • Mừng lại ' + DB.formatAmount(mlT) + 'đ' : '') + '</small></button>';
+          return '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + (i + 1) + '. ' + esc(g.name) + '<span style="float:right;font-weight:700;color:#2f5f7d">' + money(g.amount) + '</span><small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + ' • ' + esc(returnedLabel(g.returned)) + (mlT > 0 ? ' • Tiền mình đi mừng: ' + DB.formatAmount(mlT) + 'đ' : '') + '</small></button>';
         }).join('')
       : '<div class="muted small">Chưa có phong bì nào.</div>';
     $('#envSumMungLai').innerHTML = s.mungLai.count
-      ? row('Tổng tiền mình đã mừng lại', s.mungLai.count + ' lượt • ' + money(s.mungLai.total) + ' • ' + s.mungLai.people + ' người')
-      : '<div class="muted small">Chưa có lượt mừng lại nào.</div>';
+      ? row('Tổng tiền mình đi mừng', s.mungLai.count + ' lượt • ' + money(s.mungLai.total) + ' • ' + s.mungLai.people + ' người')
+      : '<div class="muted small">Chưa có lượt đi mừng nào.</div>';
     $('#envSumMissingCount').textContent = s.missing.length ? '(' + s.missing.length + ' khách)' : '';
     $('#envSumMissing').innerHTML = s.missing.length
       ? s.missing.map((g) => '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + esc(g.name) + '<small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + '</small></button>').join('')
-      : '<div class="muted small">Đã nhập đủ tiền cho tất cả khách.</div>';
+      : '<div class="muted small">Đã ghi đủ tiền cho tất cả khách.</div>';
     $('#envSumClose').innerHTML =
       row('Tổng phong bì', money(s.totals.all.total)) +
       row('Tổng chi đã chi', '− ' + money(s.chi)) +
@@ -1427,15 +1509,15 @@
     s.byDenom.forEach((d) => lines.push('- ' + d.label + ': ' + d.count + ' phong bì • ' + money(d.total)));
     if (s.otherDenom.count) lines.push('- Khác: ' + s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total));
     lines.push('Từng người đã mừng mình:');
-    lines.push('(Số tiền là phong bì khách mừng mình. Trạng thái kèm theo là mình mừng lại người đó — không tính vào tổng phong bì. Số tiền mừng lại chi tiết trong Sổ mừng lại.)');
+    lines.push('(Số tiền là phong bì khách mừng mình. \'Tiền mình đi mừng: X\' là số tiền mình đã đi mừng họ, ghi trong Sổ mình đi mừng, không tính vào tổng phong bì.)');
     s.givers.forEach((g, i) => {
       const mlT = mungLaiTotalForGuest(g.id);
-      lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount) + ' • ' + returnedLabel(g.returned) + (mlT > 0 ? ' • Mừng lại ' + money(mlT) : ''));
+      lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount) + ' • ' + returnedLabel(g.returned) + (mlT > 0 ? ' • Tiền mình đi mừng: ' + money(mlT) : ''));
     });
-    lines.push('Mình đã mừng lại:');
+    lines.push('Mình đi mừng:');
     lines.push('Tổng: ' + s.mungLai.count + ' lượt • ' + money(s.mungLai.total) + ' • ' + s.mungLai.people + ' người');
     s.mungLai.byOccasion.forEach((o) => lines.push('- ' + occasionShort(o.id) + ': ' + o.count + ' lượt • ' + money(o.total)));
-    lines.push('Chưa nhập tiền: ' + s.missing.length + ' khách');
+    lines.push('Chưa ghi tiền: ' + s.missing.length + ' khách');
     s.missing.forEach((g) => lines.push('- ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + ')'));
     lines.push('Chốt sổ:');
     lines.push('Tổng phong bì: ' + money(s.totals.all.total));
@@ -1448,14 +1530,14 @@
     const s = calcEnvelopeSummary();
     $('#textExportContent').value = buildEnvelopeSummaryText();
     $('#textExportTitle').textContent = 'Tổng kết phong bì';
-    $('#textExportSummary').textContent = s.totals.all.count + ' phong bì • ' + DB.formatAmount(s.totals.all.total) + ' VNĐ • ' + s.missing.length + ' khách chưa nhập tiền.';
+    $('#textExportSummary').textContent = s.totals.all.count + ' phong bì • ' + DB.formatAmount(s.totals.all.total) + ' VNĐ • ' + s.missing.length + ' khách chưa ghi tiền.';
     openOverlay('#textExportModal');
   }
   $('#btnEnvelopeSummary').addEventListener('click', openEnvelopeSummary);
   $('#btnCloseEnvelope').addEventListener('click', closeAll);
   $('#btnCloseEnvelopeTop').addEventListener('click', closeAll);
   $('#btnEnvelopeExport').addEventListener('click', openEnvelopeExport);
-  // ---------- Sổ mừng lại: mở từ Cài đặt / tổng kết phong bì / thẻ thống kê / form khách ----------
+  // ---------- Sổ mình đi mừng: mở từ Cài đặt / tổng kết phong bì / thẻ thống kê / form khách ----------
   $('#btnMungLai').addEventListener('click', () => { closeAll(); openMungLai(); });
   $('#btnOpenMungLaiFromEnvelope').addEventListener('click', () => openMungLai());
   $('#btnMungLaiTotal').addEventListener('click', () => openMungLai());
@@ -1526,7 +1608,7 @@
     saveMungLai();
     closeMlMigrate();
     renderMungLai(); renderStats(); renderEnvelopeSummary();
-    toast('Đã chuyển ' + created + ' mục vào sổ mừng lại.' + (skipped ? ' (' + skipped + ' mục bỏ qua do chưa nhập tiền.)' : ''));
+    toast('Đã chuyển ' + created + ' mục vào sổ mình đi mừng.' + (skipped ? ' (' + skipped + ' mục bỏ qua do chưa ghi tiền.)' : ''));
   });
   $('#mlForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1550,7 +1632,7 @@
     saveMungLai();
     cancelMlEdit();
     renderMungLai(); renderStats(); renderEnvelopeSummary();
-    toast(wasEdit ? 'Đã lưu thay đổi.' : 'Đã thêm vào sổ mừng lại.');
+    toast(wasEdit ? 'Đã lưu thay đổi.' : 'Đã thêm vào sổ mình đi mừng.');
   });
   $('#mlList').addEventListener('click', (e) => {
     const editBtn = e.target.closest('[data-ml-edit]');
@@ -1564,11 +1646,11 @@
     const item = mungLaiItems.find((x) => x.id === delBtn.dataset.mlDelete);
     if (!item) return;
     const reopenMl = () => { renderMungLai(); openOverlay('#mungLaiModal'); };
-    askConfirm('Xóa lượt mừng lại?', 'Xóa lượt mừng ' + occasionShort(item.occasion) + ' cho “' + item.name + '” (' + DB.formatAmount(item.amount) + ' VNĐ) không?', 'Xóa lượt mừng', '', () => {
+    askConfirm('Xóa lượt đi mừng?', 'Xóa lượt mừng ' + occasionShort(item.occasion) + ' cho “' + item.name + '” (' + DB.formatAmount(item.amount) + ' VNĐ) không?', 'Xóa lượt mừng', '', () => {
       mungLaiItems = mungLaiItems.filter((x) => x.id !== item.id);
       if (mlEditingId === item.id) cancelMlEdit();
       saveMungLai(); renderMungLai(); renderStats(); renderEnvelopeSummary();
-      toast('Đã xóa lượt mừng lại.');
+      toast('Đã xóa lượt đi mừng.');
       reopenMl();
     }, reopenMl);
   });
@@ -1587,8 +1669,198 @@
     toast('Đã thêm phong bì ngoài danh sách.');
   });
 
+  // ---------- Vòng 2: sao lưu version 2 + bản chụp trong máy + Hoàn tác ----------
+  // File sao lưu mới là version 2: gồm đủ nhóm, khách, trạng thái tự thêm,
+  // sổ mình đi mừng, Thu chi và Phong bì ngoài danh sách. File version 1 cũ
+  // (thiếu chiThu / phongBiNgoai) vẫn đọc được: thiếu mục nào thì GIỮ
+  // NGUYÊN dữ liệu hiện có của mục đó, không bao giờ coi là rỗng.
+  function buildBackupData() {
+    return { app: 'cuoi-chung-minh', version: BACKUP_VERSION, exportedAt: new Date().toISOString(), groups, guests, customStatuses, mungLai: mungLaiItems, chiThu: chiThuItems, phongBiNgoai: outsideEnvelopes };
+  }
+  function downloadBackupFile(data, prefix) {
+    const stamp = new Date().toISOString().slice(0, 10) + '-' + String(new Date().getHours()).padStart(2, '0') + String(new Date().getMinutes()).padStart(2, '0');
+    const name = (prefix || 'cuoi-chung-minh-sao-luu') + '-' + stamp + '.json';
+    // Chỉ biết là đã bấm tải, KHÔNG biết trình duyệt đã lưu xong chưa:
+    // Safari iPhone có thể chặn hoặc lưu vào Tệp mà người dùng không để ý.
+    // Vì vậy hàm trả về started chứ không khẳng định đã tải xong.
+    try {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { name, started: true };
+    } catch (e) {
+      return { name, started: false };
+    }
+  }
+  // Bản chụp trong máy ngay trước khi Thay thế: Safari iPhone có thể chặn
+  // hoặc lưu file tải về vào Tệp mà người dùng không để ý, nên bản chụp này
+  // mới là đường cứu chắc chắn. Lưu đủ 6 mục, có thời gian để Hoàn tác.
+  function snapshotCurrentData() {
+    try {
+      const snap = buildBackupData();
+      snap.savedAt = new Date().toISOString();
+      snap.reason = 'truoc-thay-the';
+      localStorage.setItem(UNDO_KEY, JSON.stringify(snap));
+      lastSnapshotError = '';
+      return snap;
+    } catch (e) {
+      // Safari giới hạn LocalStorage khoảng vài MB; đầy bộ nhớ thì setItem
+      // ném lỗi. Ghi rõ lý do để bước 1 báo đúng và dừng hẳn.
+      lastSnapshotError = (e && e.message) || 'Bộ nhớ trình duyệt đầy.';
+      return null;
+    }
+  }
+  function readUndoSnapshot() {
+    try {
+      const snap = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+      if (!snap || !Array.isArray(snap.guests) || !Array.isArray(snap.groups)) return null;
+      return snap;
+    } catch (e) { return null; }
+  }
+  function clearUndoSnapshot() { try { localStorage.removeItem(UNDO_KEY); } catch (e) {} }
+  function fmtTimeVN(iso) {
+    try { const d = new Date(iso); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch (e) { return iso || ''; }
+  }
+  function updateUndoUI() {
+    const btn = $('#btnUndoReplace');
+    const clearBtn = $('#btnClearUndo');
+    const info = $('#undoInfo');
+    // Vòng 4: hiện dung lượng ước tính của bản sao lưu đầy đủ và của bản
+    // chụp trong máy, để người dùng nhiều dữ liệu biết sớm khi sắp chạm
+    // giới hạn LocalStorage của Safari (khoảng vài MB).
+    const sizeEl = $('#backupSizeInfo');
+    if (sizeEl) {
+      try {
+        const bytes = new Blob([JSON.stringify(buildBackupData())]).size;
+        const kb = bytes / 1024;
+        let txt = 'Sao lưu đầy đủ hiện tại ước tính: ' + (kb < 1024 ? kb.toFixed(1) + ' KB' : (kb / 1024).toFixed(2) + ' MB') + '.';
+        if (bytes > 1024 * 1024) txt += ' Trên 1 MB (mốc nhắc nhở, không phải giới hạn của Safari) — nên xuất file sao lưu ra ngoài thường xuyên.';
+        const snapRaw = localStorage.getItem(UNDO_KEY);
+        if (snapRaw) {
+          const skb = new Blob([snapRaw]).size / 1024;
+          txt += ' Bản chụp trong máy: ' + (skb < 1024 ? skb.toFixed(1) + ' KB' : (skb / 1024).toFixed(2) + ' MB') + '.';
+        }
+        sizeEl.textContent = txt;
+      } catch (e) { sizeEl.textContent = ''; }
+    }
+    if (!btn || !info) return;
+    const snap = readUndoSnapshot();
+    if (!snap) { btn.hidden = true; if (clearBtn) clearBtn.hidden = true; info.textContent = 'Chưa có bản chụp nào trước lần thay thế.'; return; }
+    btn.hidden = false;
+    if (clearBtn) clearBtn.hidden = false;
+    info.textContent = 'Bản chụp trước lần thay thế gần nhất: ' + fmtTimeVN(snap.savedAt) + ' • ' + (snap.groups || []).length + ' nhóm • ' + (snap.guests || []).length + ' khách • ' + (Array.isArray(snap.chiThu) ? snap.chiThu.length : 0) + ' dòng Thu chi • ' + (Array.isArray(snap.mungLai) ? snap.mungLai.length : 0) + ' lượt đi mừng.';
+  }
+  function sanitizeChiThuList(list) {
+    if (!Array.isArray(list)) return null; // null = file không có mục này, giữ nguyên
+    return list.filter((x) => x && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.amount) && x.amount >= 0 && (x.kind === 'chi' || x.kind === 'thu' || x.kind === 'du-kien'))
+      .map((x) => ({ id: typeof x.id === 'string' && x.id ? x.id : DB.uid(), kind: x.kind, name: String(x.name).trim(), amount: x.amount, note: typeof x.note === 'string' ? x.note : '', createdAt: x.createdAt || DB.nowISO() }));
+  }
+  function sanitizePhongBiList(list) {
+    if (!Array.isArray(list)) return null;
+    return list.filter((x) => x && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.amount) && x.amount > 0 && typeof x.id === 'string')
+      .map((x) => ({ id: x.id, name: String(x.name).trim(), amount: x.amount }));
+  }
+  function sanitizeCustomStatusesList(list) {
+    if (!Array.isArray(list)) return null;
+    const out = [];
+    list.forEach((s) => {
+      if (s && typeof s.id === 'string' && typeof s.label === 'string' && s.label.trim() && !DEFAULT_STATUSES.some((d) => d.id === s.id) && !out.some((x) => x.id === s.id || x.label.toLowerCase() === s.label.toLowerCase())) out.push({ id: s.id, label: s.label.trim() });
+    });
+    return out;
+  }
+  // Kiểm tra TOÀN BỘ file trước khi xóa/ghi gì. Trả về lỗi thì dừng, không
+  // đổi một byte dữ liệu nào. File rỗng khách + nhóm thì từ chối để tránh
+  // xóa sạch do nhầm file.
+  function validateBackupFile(data) {
+    const errors = [];
+    const warnings = [];
+    if (!data || typeof data !== 'object') return { ok: false, errors: ['File không đúng định dạng sao lưu của Cưới chúng mình.'] };
+    if (data.app && data.app !== 'cuoi-chung-minh') errors.push('File không phải sao lưu của Cưới chúng mình.');
+    if (data.version !== undefined && data.version !== 1 && data.version !== 2) errors.push('Phiên bản file sao lưu không hỗ trợ (chỉ đọc version 1 và 2).');
+    if (!Array.isArray(data.groups) || !Array.isArray(data.guests)) errors.push('File không đúng định dạng sao lưu của Cưới chúng mình.');
+    if (errors.length) return { ok: false, errors };
+    if (data.groups.length === 0 && data.guests.length === 0) errors.push('File không có khách và nhóm nào, không thay thế để tránh xóa sạch dữ liệu.');
+    const seenGuest = new Set();
+    data.guests.forEach((g) => {
+      if (!g || !g.name || !String(g.name).trim() || (g.side !== 'trai' && g.side !== 'gai') || (g.amount !== null && g.amount !== undefined && (!Number.isInteger(g.amount) || g.amount < 0))) errors.push('File có khách mời không hợp lệ (thiếu tên, sai bên hoặc sai tiền).');
+      else if (g.id) { if (seenGuest.has(g.id)) errors.push('File có khách trùng id.'); else seenGuest.add(g.id); }
+    });
+    const seenGroup = new Set();
+    data.groups.forEach((gr) => {
+      if (!gr || !gr.id || !gr.name || !String(gr.name).trim() || (gr.side !== 'trai' && gr.side !== 'gai')) errors.push('File có nhóm không hợp lệ (thiếu tên hoặc sai bên).');
+      else if (seenGroup.has(gr.id)) errors.push('File có nhóm trùng id.'); else seenGroup.add(gr.id);
+    });
+    if (Array.isArray(data.chiThu)) {
+      const badCT = data.chiThu.find((x) => !x || typeof x.name !== 'string' || !x.name.trim() || !Number.isInteger(x.amount) || x.amount < 0 || (x.kind !== 'chi' && x.kind !== 'thu' && x.kind !== 'du-kien'));
+      if (badCT) errors.push('File có dòng Thu chi không hợp lệ.');
+    }
+    if (Array.isArray(data.phongBiNgoai)) {
+      const badPB = data.phongBiNgoai.find((x) => !x || typeof x.name !== 'string' || !x.name.trim() || !Number.isInteger(x.amount) || x.amount <= 0);
+      if (badPB) errors.push('File có phong bì ngoài danh sách không hợp lệ.');
+    }
+    if (Array.isArray(data.mungLai)) {
+      const badML = data.mungLai.find((x) => !x || typeof x.name !== 'string' || !x.name.trim() || !Number.isInteger(x.amount) || x.amount <= 0 || typeof x.occasion !== 'string' || !x.occasion);
+      if (badML) errors.push('File có dòng đi mừng không hợp lệ.');
+    }
+    const hasChiThu = Array.isArray(data.chiThu);
+    const hasPhongBi = Array.isArray(data.phongBiNgoai);
+    const hasMungLai = Array.isArray(data.mungLai);
+    const hasCustom = Array.isArray(data.customStatuses);
+    if (!hasChiThu) warnings.push('File này không chứa Thu chi, giữ nguyên Thu chi trên máy.');
+    if (!hasPhongBi) warnings.push('File này không chứa Phong bì ngoài danh sách, giữ nguyên trên máy.');
+    if (!hasMungLai) warnings.push('File này không chứa Sổ mình đi mừng, giữ nguyên trên máy.');
+    return { ok: errors.length === 0, errors, warnings, hasChiThu, hasPhongBi, hasMungLai, hasCustom,
+      counts: { groups: data.groups.length, guests: data.guests.length, chiThu: hasChiThu ? data.chiThu.length : null, mungLai: hasMungLai ? data.mungLai.length : null, phongBi: hasPhongBi ? data.phongBiNgoai.length : null } };
+  }
+  function countCell(fileCount, currentCount, label) {
+    if (fileCount === null || fileCount === undefined) return '<div><span>' + esc(label) + '</span><b>Hiện có ' + currentCount + ' • File không có mục này, giữ nguyên</b></div>';
+    return '<div><span>' + esc(label) + '</span><b>Hiện có ' + currentCount + ' • Trong file ' + fileCount + '</b></div>';
+  }
+  function renderImportSummary(v) {
+    const el = $('#importSummary');
+    if (!el || !v) return;
+    el.innerHTML =
+      '<div class="combined" style="margin-top:8px;text-align:left">' +
+      countCell(v.counts.groups, groups.length, 'Nhóm') +
+      countCell(v.counts.guests, guests.length, 'Khách') +
+      countCell(v.counts.chiThu, chiThuItems.length, 'Dòng Thu chi') +
+      countCell(v.counts.mungLai, mungLaiItems.length, 'Lượt Tiền mình đi mừng') +
+      countCell(v.counts.phongBi, outsideEnvelopes.length, 'Phong bì ngoài danh sách') +
+      '</div>' +
+      (v.warnings.length ? '<p class="muted small" style="margin:8px 0 0">' + v.warnings.map(esc).join('<br>') + '</p>' : '') +
+      '<p class="muted small" style="margin:8px 0 0">Gộp: thêm mục mới, mục trùng id thì ghi đè theo file. Thay thế: kiểm tra file trước, chụp trong máy và tải sao lưu trước, rồi mới xóa và ghi trong một giao dịch.</p>';
+  }
+  // allowedReturned: tập id trạng thái được chấp nhận. Khi nhập file, trạng
+  // thái tự thêm có thể chỉ có trong FILE (chưa có trên máy), nên phải tính
+  // từ trạng thái mặc định + trạng thái trên máy + trạng thái trong file.
+  // Nếu không, khách dùng trạng thái tự thêm của file sẽ bị ép về 'cho'.
+  function sanitizeImportedGuest(g, allowedReturned) {
+    const okReturned = allowedReturned
+      ? allowedReturned.has(g.returned)
+      : getAllStatuses().some((s) => s.id === g.returned);
+    return {
+      id: g.id || DB.uid(), side: g.side, name: String(g.name).trim(),
+      groupId: g.groupId || '', invited: !!g.invited,
+      amount: (g.amount === null || g.amount === undefined) ? null : g.amount,
+      returned: okReturned ? g.returned : 'cho',
+      peopleCount: (Number.isInteger(g.peopleCount) && g.peopleCount >= 1 && g.peopleCount <= 99) ? g.peopleCount : null, note: g.note || '',
+      createdAt: g.createdAt || DB.nowISO(), updatedAt: DB.nowISO(),
+    };
+  }
+  function sanitizeImportedGroupsList(list, allGroupsForParent) {
+    return (list || []).filter((gr) => gr.id && gr.name).map((gr) => {
+      const clean = Object.assign({}, gr);
+      clean.parentId = sanitizeImportedGroup(gr, allGroupsForParent);
+      if (!clean.parentId) delete clean.parentId;
+      return clean;
+    });
+  }
+
   // Cài đặt / sao lưu
-  $('#btnSettings').addEventListener('click', () => openOverlay('#settingsModal'));
+  $('#btnSettings').addEventListener('click', () => { updateUndoUI(); openOverlay('#settingsModal'); });
   $('#btnCloseSettings').addEventListener('click', closeAll);
   $('#btnChiThu').addEventListener('click', () => { closeAll(); cancelChiThuEdit(); renderChiThu(); updateChiThuSegments(); openOverlay('#chiThuModal'); });
   $('#btnCloseChiThu').addEventListener('click', closeAll);
@@ -1661,14 +1933,8 @@
     }, reopenChiThu);
   });
   $('#btnExport').addEventListener('click', () => {
-    const data = { app: 'cuoi-chung-minh', version: 1, exportedAt: new Date().toISOString(), groups, guests, customStatuses, mungLai: mungLaiItems };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'cuoi-chung-minh-sao-luu-' + new Date().toISOString().slice(0, 10) + '.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    // Vòng 2: sao lưu version 2, đủ 6 mục gồm Thu chi và Phong bì ngoài.
+    downloadBackupFile(buildBackupData(), 'cuoi-chung-minh-sao-luu');
     toast('Đã xuất file sao lưu.');
   });
   $('#btnImport').addEventListener('click', () => $('#importFile').click());
@@ -1680,27 +1946,54 @@
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
-        if (!data || !Array.isArray(data.guests) || !Array.isArray(data.groups)) throw new Error('File không đúng định dạng sao lưu của Cưới chúng mình.');
-        const bad = data.guests.find((g) => !g.name || !String(g.name).trim() || (g.side !== 'trai' && g.side !== 'gai') || (g.amount !== null && g.amount !== undefined && (!Number.isInteger(g.amount) || g.amount < 0)));
-        if (bad) throw new Error('File có khách mời không hợp lệ (thiếu tên, sai bên hoặc sai tiền).');
+        const v = validateBackupFile(data);
+        if (!v.ok) throw new Error(v.errors.join(' '));
         pendingImport = data;
-        $('#importSummary').textContent = 'File có ' + data.groups.length + ' nhóm và ' + data.guests.length + ' khách. Bạn muốn gộp hay thay thế?';
+        pendingImportValidated = v;
+        replaceReady = false;
+        replaceDownloadName = '';
+        const confirmBtn = $('#btnImportReplaceConfirm');
+        if (confirmBtn) confirmBtn.hidden = true;
+        const note = $('#importReplaceNote');
+        if (note) note.hidden = true;
         closeAll(); openOverlay('#importModal');
+        renderImportSummary(v);
+        if (v.warnings.length) toast(v.warnings[0]);
       } catch (err) { toast('Không nhập được file: ' + err.message); }
     };
     reader.onerror = () => toast('Không đọc được file đã chọn.');
     reader.readAsText(file);
   });
-  $('#btnImportCancel').addEventListener('click', () => { pendingImport = null; closeAll(); });
-  function restoreCustomStatusesFromImport(data) {
-    if (!data || !Array.isArray(data.customStatuses)) return;
-    let changed = false;
-    data.customStatuses.forEach((s) => {
-      if (s && typeof s.id === 'string' && typeof s.label === 'string' && s.label.trim() && !getAllStatuses().some((x) => x.id === s.id || x.label.toLowerCase() === s.label.toLowerCase())) {
-        customStatuses.push({ id: s.id, label: s.label.trim() }); changed = true;
-      }
-    });
-    if (changed) saveCustomStatuses();
+  function restoreCustomStatusesFromImport(data, replace) {
+    // Vòng 2: file không có mục này thì giữ nguyên. Thay thế mà file có
+    // thì ghi đè theo file; Gộp thì chỉ thêm mục chưa có.
+    const clean = sanitizeCustomStatusesList(data ? data.customStatuses : null);
+    if (clean === null) return;
+    if (replace) { customStatuses = clean; }
+    else {
+      clean.forEach((s) => { if (!getAllStatuses().some((x) => x.id === s.id || x.label.toLowerCase() === s.label.toLowerCase())) customStatuses.push(s); });
+    }
+    saveCustomStatuses();
+  }
+  function restoreChiThuFromImport(data, replace) {
+    const clean = sanitizeChiThuList(data ? data.chiThu : null);
+    if (clean === null) return; // file v1 cũ không có Thu chi: giữ nguyên
+    if (replace) { chiThuItems = clean; }
+    else {
+      const ids = new Set(chiThuItems.map((x) => x.id));
+      clean.forEach((x) => { if (!ids.has(x.id)) { chiThuItems.push(x); ids.add(x.id); } });
+    }
+    saveChiThu();
+  }
+  function restorePhongBiFromImport(data, replace) {
+    const clean = sanitizePhongBiList(data ? data.phongBiNgoai : null);
+    if (clean === null) return; // file v1 cũ không có Phong bì ngoài: giữ nguyên
+    if (replace) { outsideEnvelopes = clean; }
+    else {
+      const ids = new Set(outsideEnvelopes.map((x) => x.id));
+      clean.forEach((x) => { if (!ids.has(x.id)) { outsideEnvelopes.push(x); ids.add(x.id); } });
+    }
+    saveOutsideEnvelopes();
   }
   function sanitizeImportedGroup(gr, allGroups) {
     if (!gr.parentId || gr.parentId === gr.id) return null;
@@ -1709,43 +2002,166 @@
     return gr.parentId;
   }
   $('#btnImportMerge').addEventListener('click', () => {
-    if (!pendingImport) return;
-    restoreCustomStatusesFromImport(pendingImport);
+    if (!pendingImport || !pendingImportValidated || !pendingImportValidated.ok) return;
+    restoreCustomStatusesFromImport(pendingImport, false);
     restoreMungLaiFromImport(pendingImport, false);
+    restoreChiThuFromImport(pendingImport, false);
+    restorePhongBiFromImport(pendingImport, false);
     const ops = [];
-    pendingImport.groups.forEach((gr) => { if (gr.id && gr.name) { const clean = Object.assign({}, gr); clean.parentId = sanitizeImportedGroup(gr, groups.concat(pendingImport.groups)); if (!clean.parentId) delete clean.parentId; ops.push(DB.saveGroup(clean)); } });
-    pendingImport.guests.forEach((g) => {
-      const rec = {
-        id: g.id || DB.uid(), side: g.side, name: String(g.name).trim(),
-        groupId: g.groupId || '', invited: !!g.invited,
-        amount: (g.amount === null || g.amount === undefined) ? null : g.amount,
-        returned: getAllStatuses().some((s) => s.id === g.returned) ? g.returned : 'cho',
-        peopleCount: (Number.isInteger(g.peopleCount) && g.peopleCount >= 1 && g.peopleCount <= 99) ? g.peopleCount : null, note: g.note || '',
-        createdAt: g.createdAt || DB.nowISO(), updatedAt: DB.nowISO(),
-      };
-      ops.push(DB.saveGuest(rec));
-    });
-    Promise.all(ops).then(() => load()).then(() => { pendingImport = null; closeAll(); toast('Đã gộp dữ liệu từ file sao lưu.'); });
+    sanitizeImportedGroupsList(pendingImport.groups, groups.concat(pendingImport.groups)).forEach((clean) => ops.push(DB.saveGroup(clean)));
+    pendingImport.guests.forEach((g) => ops.push(DB.saveGuest(sanitizeImportedGuest(g, new Set(getAllStatuses().map((s) => s.id))))));
+    Promise.all(ops).then(() => load()).then(() => { pendingImport = null; pendingImportValidated = null; closeAll(); toast('Đã gộp dữ liệu từ file sao lưu.'); })
+      .catch((err) => toast('Gộp chưa xong: ' + err.message + ' Dữ liệu trên máy vẫn giữ nguyên phần chưa ghi.'));
   });
+  // Thay thế 2 bước (Vòng 2). Bước 1: chụp toàn bộ dữ liệu hiện có vào
+  // trong máy + tải file sao lưu hiện có, rồi hiện tên file và thời gian
+  // chụp để người dùng thấy rõ trước khi bấm bước 2. Bước 2 mới xóa/ghi,
+  // trong một giao dịch IndexedDB; lỗi ở đâu thì dữ liệu cũ còn nguyên
+  // và bản chụp vẫn còn để Hoàn tác trong Cài đặt.
   $('#btnImportReplace').addEventListener('click', () => {
-    if (!pendingImport) return;
-    askConfirm('Thay thế toàn bộ dữ liệu?', 'Toàn bộ khách và nhóm hiện tại sẽ bị xóa trước khi nhập file này. Bạn có chắc không?', 'Thay thế toàn bộ',
-      '', () => {
-        restoreCustomStatusesFromImport(pendingImport);
-        restoreMungLaiFromImport(pendingImport, true);
-        Promise.all([DB.clear('guests'), DB.clear('groups')]).then(() => {
-          const ops = [];
-          pendingImport.groups.forEach((gr) => { const clean = Object.assign({}, gr); clean.parentId = sanitizeImportedGroup(gr, pendingImport.groups); if (!clean.parentId) delete clean.parentId; ops.push(DB.saveGroup(clean)); });
-          pendingImport.guests.forEach((g) => ops.push(DB.saveGuest({
-            id: g.id || DB.uid(), side: g.side, name: String(g.name).trim(), groupId: g.groupId || '',
-            invited: !!g.invited, amount: (g.amount === null || g.amount === undefined) ? null : g.amount,
-            returned: getAllStatuses().some((s) => s.id === g.returned) ? g.returned : 'cho',
-        peopleCount: (Number.isInteger(g.peopleCount) && g.peopleCount >= 1 && g.peopleCount <= 99) ? g.peopleCount : null, note: g.note || '',
-            createdAt: g.createdAt || DB.nowISO(), updatedAt: DB.nowISO(),
-          })));
-          return Promise.all(ops);
-        }).then(() => load()).then(() => { pendingImport = null; closeAll(); toast('Đã khôi phục dữ liệu từ file sao lưu.'); });
+    if (!pendingImport || !pendingImportValidated || !pendingImportValidated.ok) return;
+    const snap = snapshotCurrentData();
+    if (!snap) {
+      // Vòng 3: chụp trong máy thất bại thì dừng hẳn ở bước 1, không hiện
+      // nút xác nhận, không cho thay thế. Người dùng phải xuất file sao lưu
+      // ra ngoài trước rồi thử lại.
+      replaceReady = false;
+      const confirmBtn0 = $('#btnImportReplaceConfirm');
+      if (confirmBtn0) confirmBtn0.hidden = true;
+      toast('Không lưu được bản chụp trong máy (' + lastSnapshotError + '). Chưa thay thế gì cả. Hãy bấm Xuất sao lưu trong Cài đặt để cất file ra ngoài rồi thử lại.');
+      return;
+    }
+    const dl = downloadBackupFile(snap, 'cuoi-chung-minh-sao-luu-truoc-thay-the');
+    replaceDownloadName = dl.name;
+    replaceReady = true;
+    const note = $('#importReplaceNote');
+    if (note) {
+      note.hidden = false;
+      // Nói đúng tình trạng: chỉ biết đã bấm tải, chưa xác nhận trình duyệt
+      // đã lưu xong. Đường cứu chắc chắn là bản chụp trong máy, không phải
+      // file tải về.
+      const dlLine = dl.started
+        ? 'Đã bấm tải file sao lưu hiện có: <b>' + esc(dl.name) + '</b> — chưa xác nhận trình duyệt đã lưu xong, file có thể nằm trong Tệp.'
+        : 'Không bấm tải được file qua trình duyệt, nhưng bản chụp trong máy đã lưu xong nên vẫn thay thế được.';
+      note.innerHTML = dlLine + '<br>Đã chụp trong máy lúc ' + esc(fmtTimeVN(snap.savedAt)) + ' (' + (snap.groups || []).length + ' nhóm • ' + (snap.guests || []).length + ' khách). Sau khi thay thế, vào Cài đặt để Hoàn tác nếu cần.';
+    }
+    const confirmBtn = $('#btnImportReplaceConfirm');
+    if (confirmBtn) { confirmBtn.hidden = false; confirmBtn.disabled = false; confirmBtn.focus(); }
+    toast('Đã chụp trong máy xong. Xem ghi chú ở trên rồi bấm Thay thế ngay.');
+  });
+  $('#btnImportReplaceConfirm').addEventListener('click', async () => {
+    if (!pendingImport || !pendingImportValidated || !pendingImportValidated.ok || !replaceReady) return;
+    const data = pendingImport;
+    const btn = $('#btnImportReplaceConfirm');
+    if (btn) btn.disabled = true;
+    // Chuẩn bị toàn bộ danh sách mới trong bộ nhớ trước, chưa xóa/ghi gì.
+    // Tính trạng thái tự thêm trong file TRƯỚC khi chuẩn hóa khách, để
+    // khách dùng trạng thái đó không bị ép về 'cho'.
+    const newCustom = sanitizeCustomStatusesList(data.customStatuses);
+    const allowedReturned = new Set(DEFAULT_STATUSES.concat(customStatuses, newCustom || []).map((s) => s.id));
+    const cleanGroups = sanitizeImportedGroupsList(data.groups, data.groups);
+    const cleanGuests = data.guests.map((g) => sanitizeImportedGuest(g, allowedReturned));
+    // Chỉ ghi các mục LocalStorage mà file CÓ; thiếu mục nào giữ nguyên.
+    const newMungLai = Array.isArray(data.mungLai) ? sanitizeMungLaiList(data.mungLai) : null;
+    const newChiThu = sanitizeChiThuList(data.chiThu);
+    const newPhongBi = sanitizePhongBiList(data.phongBiNgoai);
+    const oldGroups = groups.slice();
+    const oldGuests = guests.slice();
+    const oldCustom = customStatuses.slice();
+    const oldMungLai = mungLaiItems.slice();
+    const oldChiThu = chiThuItems.slice();
+    const oldPhongBi = outsideEnvelopes.slice();
+    try {
+      await DB.replaceAll(cleanGroups, cleanGuests);
+      // Ghi LocalStorage bằng setLSOrThrow để lỗi đầy bộ nhớ được ném ra
+      // thay vì lặng lẽ nuốt như các hàm save* thường dùng.
+      try {
+        if (newCustom !== null) setLSOrThrow('cuoi_custom_statuses', JSON.stringify(newCustom));
+        if (newMungLai !== null) setLSOrThrow('cuoi_mung_lai', JSON.stringify(newMungLai));
+        if (newChiThu !== null) setLSOrThrow('cuoi_chi_thu', JSON.stringify(newChiThu));
+        if (newPhongBi !== null) setLSOrThrow('cuoi_phong_bi_ngoai', JSON.stringify(newPhongBi));
+      } catch (writeErr) {
+        // Ghi LocalStorage lỗi sau khi IndexedDB đã ghi xong: khôi phục
+        // IndexedDB từ bản cũ. Nếu khôi phục này cũng lỗi thì dữ liệu có
+        // thể đang dở dang — báo rõ, KHÔNG xóa bản chụp để còn Hoàn tác.
+        try {
+          await DB.replaceAll(oldGroups, oldGuests);
+          groups = oldGroups; guests = oldGuests;
+          customStatuses = oldCustom; mungLaiItems = oldMungLai; chiThuItems = oldChiThu; outsideEnvelopes = oldPhongBi;
+          // Ghi lại các mục cũ; nếu bước này cũng lỗi thì dữ liệu vẫn có
+          // thể lệch (IndexedDB cũ, LocalStorage mới) nên báo restoreFailed.
+          setLSOrThrow('cuoi_custom_statuses', JSON.stringify(oldCustom));
+          setLSOrThrow('cuoi_mung_lai', JSON.stringify(oldMungLai));
+          setLSOrThrow('cuoi_chi_thu', JSON.stringify(oldChiThu));
+          setLSOrThrow('cuoi_phong_bi_ngoai', JSON.stringify(oldPhongBi));
+        } catch (restoreErr) {
+          const e2 = new Error('Khôi phục sau lỗi cũng chưa xong.');
+          e2.restoreFailed = true;
+          throw e2;
+        }
+        throw writeErr;
+      }
+      groups = cleanGroups; guests = cleanGuests;
+      if (newCustom !== null) customStatuses = newCustom;
+      if (newMungLai !== null) mungLaiItems = newMungLai;
+      if (newChiThu !== null) chiThuItems = newChiThu;
+      if (newPhongBi !== null) outsideEnvelopes = newPhongBi;
+      await load();
+      pendingImport = null; pendingImportValidated = null; replaceReady = false;
+      closeAll(); updateUndoUI();
+      toast('Đã thay thế dữ liệu. Muốn quay lại thì vào Cài đặt bấm Hoàn tác lần thay thế.');
+    } catch (err) {
+      replaceReady = false;
+      if (btn) btn.disabled = false;
+      if (err && err.restoreFailed) {
+        toast('Thay thế gặp lỗi và việc khôi phục cũng chưa xong. Dữ liệu có thể đang dở dang. Bản chụp trước lần thay thế vẫn còn trong Cài đặt, hãy bấm Hoàn tác để khôi phục.');
+      } else {
+        toast('Thay thế chưa xong, dữ liệu cũ còn nguyên: ' + (err && err.message ? err.message : 'lỗi không rõ.'));
+      }
+    }
+  });
+  $('#btnImportCancel').addEventListener('click', () => { pendingImport = null; pendingImportValidated = null; replaceReady = false; closeAll(); });
+  // Hoàn tác lần thay thế gần nhất: khôi phục đủ 6 mục từ bản chụp trong máy
+  // (nhóm, khách, trạng thái tự thêm, sổ mình đi mừng, Thu chi, Phong bì ngoài).
+  // Chỉ xóa bản chụp sau khi TẤT CẢ các bước ghi đều xong; ghi lỗi thì giữ
+  // bản chụp lại để thử hoàn tác lại sau.
+  $('#btnUndoReplace').addEventListener('click', () => {
+    const snap = readUndoSnapshot();
+    if (!snap) { toast('Không có bản chụp nào để hoàn tác.'); return; }
+    askConfirm('Hoàn tác lần thay thế?', 'Khôi phục lại dữ liệu lúc ' + fmtTimeVN(snap.savedAt) + ' (' + (snap.groups || []).length + ' nhóm • ' + (snap.guests || []).length + ' khách • ' + (Array.isArray(snap.chiThu) ? snap.chiThu.length : 0) + ' dòng Thu chi • ' + (Array.isArray(snap.mungLai) ? snap.mungLai.length : 0) + ' lượt đi mừng). Dữ liệu hiện tại sau lần thay thế sẽ bị thay bằng bản chụp này.', 'Hoàn tác',
+      '', async () => {
+        const cleanGroups = sanitizeImportedGroupsList(snap.groups, snap.groups);
+        const cs = sanitizeCustomStatusesList(snap.customStatuses);
+        const allowedReturned = new Set(DEFAULT_STATUSES.concat(customStatuses, cs || []).map((s) => s.id));
+        const cleanGuests = (snap.guests || []).map((g) => sanitizeImportedGuest(g, allowedReturned));
+        const ct = sanitizeChiThuList(snap.chiThu);
+        const pb = sanitizePhongBiList(snap.phongBiNgoai);
+        const ml = sanitizeMungLaiList(snap.mungLai);
+        try {
+          await DB.replaceAll(cleanGroups, cleanGuests);
+          if (ct !== null) setLSOrThrow('cuoi_chi_thu', JSON.stringify(ct));
+          if (pb !== null) setLSOrThrow('cuoi_phong_bi_ngoai', JSON.stringify(pb));
+          setLSOrThrow('cuoi_mung_lai', JSON.stringify(ml));
+          if (cs !== null) setLSOrThrow('cuoi_custom_statuses', JSON.stringify(cs));
+          groups = cleanGroups; guests = cleanGuests;
+          if (ct !== null) chiThuItems = ct;
+          if (pb !== null) outsideEnvelopes = pb;
+          mungLaiItems = ml;
+          if (cs !== null) customStatuses = cs;
+          await load();
+          clearUndoSnapshot(); updateUndoUI(); closeAll();
+          toast('Đã hoàn tác về bản chụp trước lần thay thế.');
+        } catch (err) {
+          toast('Hoàn tác chưa xong, bản chụp vẫn còn trong Cài đặt để thử lại: ' + (err && err.message ? err.message : 'lỗi không rõ.'));
+        }
       });
+  });
+  $('#btnClearUndo').addEventListener('click', () => {
+    // Xoa ban chup lam mat kha nang hoan tac lan thay the gan nhat:
+    // hoi xac nhan, noi dung hau qua, truoc khi xoa.
+    askConfirm('Xóa bản chụp trong máy?', 'Xóa rồi thì không hoàn tác lần thay thế gần nhất được nữa. Dữ liệu hiện tại không đổi — chỉ mất bản chụp dùng để hoàn tác.', 'Xóa bản chụp', '', () => {
+      clearUndoSnapshot(); updateUndoUI(); toast('Đã xóa bản chụp trước lần thay thế.');
+    });
   });
 
   // Trạng thái ban đầu: về đúng tab gần nhất đã lưu.

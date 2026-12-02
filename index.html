@@ -53,6 +53,7 @@
     <div class="stats-status">
       <div class="label" style="margin-bottom:6px">Mình mừng lại</div>
       <div id="statusStats" class="status-grid"></div>
+      <button type="button" class="text-btn" id="btnMungLaiTotal" style="margin-top:6px">Tổng tiền mình đã mừng lại: <b id="mlTotalLine">0 VNĐ</b> • <span id="mlCountLine">0 lượt</span> ›</button>
     </div>
     <div class="stats-note">
       <button type="button" id="btnToggleCombined">Xem tổng hợp 2 bên ▾</button>
@@ -68,7 +69,7 @@
       <div><span>Phong bì Nhà gái</span><b id="envQuickGai">0 phong bì • 0 VNĐ</b></div>
       <div><span>Trung bình mỗi phong bì</span><b id="envQuickAvg">—</b></div>
     </div>
-    <button type="button" class="btn-secondary" id="btnEnvelopeSummary" style="width:100%;min-height:38px;margin-top:8px">Tổng kết phong bì<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Theo bên • nhóm • mệnh giá • top mừng nhiều • chưa nhập tiền • chốt sổ.</small></button>
+    <button type="button" class="btn-secondary" id="btnEnvelopeSummary" style="width:100%;min-height:38px;margin-top:8px">Tổng kết phong bì<small style="display:block;font-weight:400;font-size:12px;color:var(--muted)">Theo bên • nhóm • mệnh giá • từng người đã mừng mình • chưa nhập tiền • chốt sổ.</small></button>
   </section>
 
   <!-- List phẳng theo ô thống kê: hiện ngay dưới thống kê khi bấm ô, không chia theo mục -->
@@ -118,7 +119,7 @@
     <b>Chưa có khách mời nào</b>
     <span>Bấm “+ Thêm khách” để thêm khách đầu tiên cho bên này.</span>
   </div>
-  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 01/12/2026 19:09</footer>
+  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 02/12/2026 09:16</footer>
 </main>
 
 <div class="fab"><button type="button" id="btnAddGuest">+ Thêm khách</button></div>
@@ -139,8 +140,11 @@
     <h3>Theo mệnh giá</h3>
     <div class="combined" id="envSumByDenom" style="margin-top:0"></div>
     <h3>Từng người đã mừng mình <span class="muted small" id="envSumGiversCount"></span></h3>
-    <p class="muted small" style="margin:0 0 6px">Số tiền là phong bì khách mừng mình. Dòng nhỏ là trạng thái mình mừng lại người đó — không tính vào tổng phong bì. Bấm tên khách để mở form sửa tiền.</p>
+    <p class="muted small" style="margin:0 0 6px">Số tiền là phong bì khách mừng mình. Dòng nhỏ là trạng thái mình mừng lại người đó — không tính vào tổng phong bì. Bấm tên khách để mở form sửa tiền. Số tiền mừng lại chi tiết xem trong Sổ mừng lại.</p>
     <div id="envSumGivers"></div>
+    <h3>Mình mừng lại</h3>
+    <div class="combined" id="envSumMungLai" style="margin-top:0"></div>
+    <div class="btn-row"><button type="button" class="btn-secondary" id="btnOpenMungLaiFromEnvelope">Mở sổ mừng lại</button></div>
     <h3>Chưa nhập tiền <span class="muted small" id="envSumMissingCount"></span></h3>
     <p class="muted small" style="margin:0 0 6px">Bấm tên khách để mở form nhập tiền ngay.</p>
     <div id="envSumMissing"></div>
@@ -255,6 +259,7 @@
       </div>
       <label>Mình mừng lại</label>
       <div id="statusButtons" class="status-grid"></div>
+      <div class="btn-row" style="margin-top:8px"><button type="button" class="btn-secondary" id="btnGuestToMungLai">＋ Ghi vào sổ mừng lại</button></div>
       <label for="fNote">Ghi chú</label>
       <textarea id="fNote" maxlength="1000" placeholder="Ví dụ: Đã gửi thiệp, đi cùng vợ/chồng…"></textarea>
       <div class="btn-row">
@@ -263,6 +268,52 @@
       </div>
       <p class="muted small" id="guestFormError" hidden style="color:#a33333"></p>
     </form>
+  </div>
+</div>
+
+<!-- Sổ mừng lại: tiền mình mừng lại người khác, sổ riêng -->
+<div class="overlay" id="mungLaiModal" role="dialog" aria-modal="true" aria-label="Sổ mừng lại">
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <h2 style="margin:0">Sổ mừng lại</h2>
+      <button type="button" class="text-btn" id="btnCloseMungLaiTop" style="white-space:nowrap">Đóng ✕</button>
+    </div>
+    <p class="muted small" style="margin:0">Tiền mình mừng lại người khác (cưới / đầy tháng / hiếu / ốm). Sổ riêng — không tính vào tổng kết phong bì, không trừ vào chốt sổ.</p>
+    <div class="chi-thu-stats">
+      <div class="chi-thu-stat"><b id="mlTotal">0 VNĐ</b><span>Tổng tiền mừng lại</span></div>
+      <div class="chi-thu-stat"><b id="mlCount">0</b><span>Số lượt mừng</span></div>
+      <div class="chi-thu-stat"><b id="mlPeople">0</b><span>Số người</span></div>
+      <div class="chi-thu-stat"><b id="mlAvg">—</b><span>Trung bình/lượt</span></div>
+    </div>
+    <h3>Theo dịp</h3>
+    <div class="combined" id="mlByOccasion" style="margin-top:0"></div>
+    <form id="mlForm">
+      <label for="mlName">Người nhận *</label>
+      <input type="text" id="mlName" required maxlength="120" placeholder="Gõ tên khách trong danh sách hoặc tên người khác…" autocomplete="off">
+      <div id="mlSuggest" class="ml-suggest" hidden></div>
+      <label>Dịp *</label>
+      <div id="mlOccasionButtons" class="status-grid"></div>
+      <label for="mlAmount">Số tiền (VNĐ) *</label>
+      <input type="text" id="mlAmount" required inputmode="decimal" placeholder="Ví dụ: 500.000" autocomplete="off">
+      <div class="quick-row" style="margin-top:8px">
+        <button type="button" data-ml-quick="200000">200K</button>
+        <button type="button" data-ml-quick="300000">300K</button>
+        <button type="button" data-ml-quick="500000">500K</button>
+        <button type="button" data-ml-quick="1000000">1M</button>
+      </div>
+      <label for="mlDate">Ngày mừng</label>
+      <input type="date" id="mlDate">
+      <label for="mlNote">Ghi chú</label>
+      <textarea id="mlNote" maxlength="500" placeholder="Ví dụ: Mừng cưới anh Hùng, đi cùng vợ…"></textarea>
+      <div class="btn-row"><button type="button" class="btn-secondary" id="btnCancelMlEdit" hidden>Hủy sửa</button><button type="submit" class="btn-primary" id="mlSubmitBtn">+ Thêm vào sổ</button></div>
+      <p id="mlFormError" class="muted small" style="color:#a33333" hidden></p>
+    </form>
+    <div class="filter-row" style="margin-top:12px">
+      <input type="text" id="mlSearch" placeholder="Tìm tên người…" autocomplete="off">
+      <select id="mlFilterOccasion" aria-label="Lọc theo dịp"></select>
+    </div>
+    <div id="mlList" style="margin-top:8px"></div>
+    <div class="btn-row"><button type="button" class="btn-secondary" id="btnCloseMungLai">Đóng</button></div>
   </div>
 </div>
 
@@ -314,11 +365,14 @@
   <div class="sheet">
     <div class="settings-head">
       <h2>Cài đặt</h2>
-      <button type="button" id="btnChiThu" class="chi-thu-icon-btn" aria-label="Tính tổng Chi Thu đám cưới" title="Tính tổng Chi / Thu đám cưới"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#477FA5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></button>
+      <div style="display:flex;gap:8px">
+        <button type="button" id="btnMungLai" class="chi-thu-icon-btn" aria-label="Sổ mừng lại" title="Sổ mừng lại — tiền mình mừng lại người khác"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#477FA5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="1"/><rect x="3" y="7" width="18" height="3" rx="1"/><path d="M12 7v13"/><path d="M12 7c-3.2 0-4.6-1.6-3.6-3.2C9.4 2.4 12 4.2 12 7Z"/><path d="M12 7c3.2 0 4.6-1.6 3.6-3.2C14.6 2.4 12 4.2 12 7Z"/></svg></button>
+        <button type="button" id="btnChiThu" class="chi-thu-icon-btn" aria-label="Tính tổng Chi Thu đám cưới" title="Tính tổng Chi / Thu đám cưới"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#477FA5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></button>
+      </div>
     </div>
     <div class="warning">Dữ liệu đang lưu cục bộ trên máy này. Hãy sao lưu khi đổi máy hoặc cài lại trình duyệt. Dữ liệu không tự đồng bộ giữa 2 iPhone.</div>
     <div class="settings-list" style="margin-top:12px">
-      <button type="button" id="btnExport">Xuất sao lưu (JSON)<small>Gồm cả nhà trai và nhà gái, tất cả nhóm và trạng thái.</small></button>
+      <button type="button" id="btnExport">Xuất sao lưu (JSON)<small>Gồm cả nhà trai và nhà gái, tất cả nhóm, trạng thái và sổ mừng lại.</small></button>
       <button type="button" id="btnImport">Nhập sao lưu (JSON)<small>Chọn file đã xuất trước đó. Sẽ hỏi gộp hay thay thế.</small></button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
       <button type="button" id="btnMusic" disabled>Nhạc nền — Sắp ra mắt<small>Chưa triển khai, không tự phát nhạc.</small></button>

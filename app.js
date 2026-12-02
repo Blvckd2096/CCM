@@ -165,6 +165,9 @@
     $('#envQuickTrai').textContent = env.trai.count + ' phong bì • ' + DB.formatAmount(env.trai.total) + ' VNĐ';
     $('#envQuickGai').textContent = env.gai.count + ' phong bì • ' + DB.formatAmount(env.gai.total) + ' VNĐ';
     $('#envQuickAvg').textContent = env.all.count ? DB.formatAmount(env.avg) + ' VNĐ' : '—';
+    const ml = calcMungLaiSummary();
+    $('#mlTotalLine').textContent = DB.formatAmount(ml.total) + ' VNĐ';
+    $('#mlCountLine').textContent = ml.count + ' lượt';
     $$('.tab').forEach((t) => {
       const active = t.dataset.tab === side;
       t.classList.toggle('active', active);
@@ -1133,6 +1136,156 @@
     $('#ctName').focus();
   }
 
+  // ---------- Sổ mừng lại (Phương án B): tiền mình mừng lại người khác, sổ riêng ----------
+  // Mỗi lượt mừng lại là 1 dòng: {id, guestId (null nếu người ngoài danh sách), name, occasion, amount, date 'YYYY-MM-DD', note, createdAt}.
+  // Không tính vào tổng kết phong bì, không trừ vào chốt sổ. Lưu LocalStorage như Chi/Thu.
+  let mungLaiItems = [];
+  try {
+    const savedML = JSON.parse(localStorage.getItem('cuoi_mung_lai') || '[]');
+    if (Array.isArray(savedML)) mungLaiItems = savedML.filter((x) => x && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.amount) && x.amount > 0 && typeof x.occasion === 'string' && x.occasion);
+  } catch (e) { mungLaiItems = []; }
+  function saveMungLai() { try { localStorage.setItem('cuoi_mung_lai', JSON.stringify(mungLaiItems)); } catch (e) {} }
+  function mungLaiOccasions() { return getAllStatuses().filter((s) => s.id !== 'cho'); }
+  function occasionShort(id) {
+    if (id === 'da') return 'Mừng cưới';
+    if (id === 'thang') return 'Đầy tháng';
+    if (id === 'hieu') return 'Đám hiếu';
+    if (id === 'om') return 'Thăm ốm';
+    const s = getAllStatuses().find((x) => x.id === id);
+    return s ? s.label.replace(/^Mình đã\s+/i, '') : 'Khác';
+  }
+  function resolveGuestByName(name) {
+    const q = String(name || '').trim();
+    if (!q) return null;
+    return guests.find((g) => g.name === q) || guests.find((g) => g.name.toLowerCase() === q.toLowerCase()) || null;
+  }
+  function mungLaiForGuest(guestId) { return guestId ? mungLaiItems.filter((x) => x.guestId === guestId) : []; }
+  function mungLaiTotalForGuest(guestId) { return mungLaiForGuest(guestId).reduce((s, x) => s + x.amount, 0); }
+  function calcMungLaiSummary() {
+    const total = mungLaiItems.reduce((s, x) => s + x.amount, 0);
+    const people = new Set(mungLaiItems.map((x) => x.guestId || ('n:' + String(x.name).toLowerCase()))).size;
+    const byMap = {};
+    mungLaiItems.forEach((x) => {
+      if (!byMap[x.occasion]) byMap[x.occasion] = { id: x.occasion, count: 0, total: 0 };
+      byMap[x.occasion].count += 1;
+      byMap[x.occasion].total += x.amount;
+    });
+    const byOccasion = Object.values(byMap).sort((a, b) => b.total - a.total || occasionShort(a.id).localeCompare(occasionShort(b.id), 'vi'));
+    return { total, count: mungLaiItems.length, people, byOccasion, avg: mungLaiItems.length ? Math.round(total / mungLaiItems.length) : 0 };
+  }
+  function todayLocalISO() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function formatDateVN(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : (iso || '');
+  }
+  let mlOccasion = 'da';
+  let mlEditingId = null;
+  let mlSearch = '';
+  let mlFilterOcc = '';
+  function renderMlOccasionButtons() {
+    const wrap = $('#mlOccasionButtons');
+    if (!wrap) return;
+    wrap.innerHTML = mungLaiOccasions().map((s) =>
+      '<button class="seg status-btn' + (mlOccasion === s.id ? ' active' : '') + '" type="button" data-ml-occasion="' + esc(s.id) + '">' + esc(occasionShort(s.id)) + '</button>').join('');
+  }
+  function renderMungLai() {
+    const s = calcMungLaiSummary();
+    const money = (n) => DB.formatAmount(n) + ' VNĐ';
+    $('#mlTotal').textContent = money(s.total);
+    $('#mlCount').textContent = s.count;
+    $('#mlPeople').textContent = s.people;
+    $('#mlAvg').textContent = s.count ? money(s.avg) : '—';
+    $('#mlByOccasion').innerHTML = s.byOccasion.length
+      ? s.byOccasion.map((o) => '<div><span>' + esc(occasionShort(o.id)) + '</span><b>' + o.count + ' lượt • ' + money(o.total) + '</b></div>').join('')
+      : '<div class="muted small">Chưa có lượt mừng lại nào.</div>';
+    const sel = $('#mlFilterOccasion');
+    sel.innerHTML = '<option value="">Dịp: Tất cả</option>' + mungLaiOccasions().map((o) =>
+      '<option value="' + esc(o.id) + '"' + (o.id === mlFilterOcc ? ' selected' : '') + '>' + esc(occasionShort(o.id)) + '</option>').join('');
+    let visible = mungLaiItems.slice();
+    if (mlFilterOcc) visible = visible.filter((x) => x.occasion === mlFilterOcc);
+    if (mlSearch) {
+      const q = mlSearch.toLowerCase();
+      visible = visible.filter((x) => x.name.toLowerCase().includes(q) || (x.note || '').toLowerCase().includes(q));
+    }
+    visible.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const listEl = $('#mlList');
+    if (!mungLaiItems.length) {
+      listEl.innerHTML = '<div class="card empty"><b>Chưa có lượt mừng lại nào</b><span>Thêm lượt đầu tiên ở trên.</span></div>';
+      return;
+    }
+    if (!visible.length) {
+      listEl.innerHTML = '<div class="card empty"><b>Không tìm thấy</b><span>Thử từ khóa hoặc dịp khác.</span></div>';
+      return;
+    }
+    listEl.innerHTML = visible.map((x) => '<div class="chi-thu-item"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><b>' + esc(x.name) + '</b><div class="muted small">' + esc(occasionShort(x.occasion)) + (x.date ? ' • ' + esc(formatDateVN(x.date)) : '') + (x.note ? ' • ' + esc(x.note) : '') + '</div></div>' +
+      '<div style="text-align:right;white-space:nowrap"><div>' + money(x.amount) + '</div>' +
+      '<button type="button" class="text-btn" data-ml-edit="' + esc(x.id) + '">Sửa</button> <button type="button" class="text-btn danger" data-ml-delete="' + esc(x.id) + '">Xóa</button></div></div></div>').join('');
+  }
+  function hideMlSuggest() { const el = $('#mlSuggest'); if (el) el.hidden = true; }
+  function renderMlSuggest() {
+    const box = $('#mlSuggest');
+    const q = $('#mlName').value.trim().toLowerCase();
+    if (!q) { box.hidden = true; return; }
+    const matches = guests.filter((g) => g.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' })).slice(0, 8);
+    if (!matches.length) { box.hidden = true; return; }
+    box.innerHTML = matches.map((g) => '<button type="button" data-ml-pick="' + esc(g.id) + '">' + esc(g.name) + '<small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + '</small></button>').join('');
+    box.hidden = false;
+  }
+  function cancelMlEdit() {
+    mlEditingId = null;
+    $('#mlName').value = ''; $('#mlAmount').value = ''; $('#mlNote').value = ''; $('#mlDate').value = todayLocalISO();
+    mlOccasion = 'da'; renderMlOccasionButtons();
+    const sb = $('#mlSubmitBtn'); if (sb) sb.textContent = '+ Thêm vào sổ';
+    const cb = $('#btnCancelMlEdit'); if (cb) cb.hidden = true;
+    const err = $('#mlFormError'); if (err) err.hidden = true;
+    hideMlSuggest();
+  }
+  function startMlEdit(item) {
+    mlEditingId = item.id;
+    $('#mlName').value = item.name;
+    $('#mlAmount').value = DB.formatAmount(item.amount);
+    $('#mlNote').value = item.note || '';
+    $('#mlDate').value = item.date || todayLocalISO();
+    mlOccasion = mungLaiOccasions().some((o) => o.id === item.occasion) ? item.occasion : 'da';
+    renderMlOccasionButtons();
+    const sb = $('#mlSubmitBtn'); if (sb) sb.textContent = 'Lưu thay đổi';
+    const cb = $('#btnCancelMlEdit'); if (cb) cb.hidden = false;
+    const err = $('#mlFormError'); if (err) err.hidden = true;
+    hideMlSuggest();
+    const form = $('#mlForm'); if (form) form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#mlName').focus();
+  }
+  function openMungLai(prefillName) {
+    cancelMlEdit();
+    if (prefillName) {
+      $('#mlName').value = prefillName;
+      $('#mlSearch').value = prefillName;
+      mlSearch = prefillName;
+    }
+    renderMlOccasionButtons();
+    renderMungLai();
+    openOverlay('#mungLaiModal');
+  }
+  function closeMungLai() { $('#mungLaiModal').classList.remove('open'); }
+  function sanitizeMungLaiList(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((x) => x && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.amount) && x.amount > 0 && typeof x.occasion === 'string' && x.occasion)
+      .map((x) => ({ id: x.id || DB.uid(), guestId: typeof x.guestId === 'string' ? x.guestId : null, name: String(x.name).trim(), occasion: x.occasion, amount: x.amount, date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') ? x.date : todayLocalISO(), note: x.note || '', createdAt: x.createdAt || DB.nowISO() }));
+  }
+  function restoreMungLaiFromImport(data, replace) {
+    const clean = sanitizeMungLaiList(data ? data.mungLai : null);
+    if (replace) {
+      mungLaiItems = clean;
+    } else {
+      const ids = new Set(mungLaiItems.map((x) => x.id));
+      clean.forEach((x) => { if (!ids.has(x.id)) { mungLaiItems.push(x); ids.add(x.id); } });
+    }
+    saveMungLai();
+  }
+
   // ---------- Tổng kết phong bì đám cưới (Gói 3) ----------
   const ENVELOPE_DENOMS = [200000, 300000, 500000, 1000000];
   function calcEnvelopeSummary() {
@@ -1160,7 +1313,7 @@
     const missing = guests.filter((g) => g.amount === null || g.amount === undefined).sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
     const chi = chiThuItems.filter((x) => x.kind === 'chi').reduce((s, x) => s + x.amount, 0);
     const duKien = chiThuItems.filter((x) => x.kind === 'du-kien').reduce((s, x) => s + x.amount, 0);
-    return { env, totals, byGroup, byDenom, otherDenom, givers, missing, chi, duKien, remain: totals.all.total - chi - duKien };
+    return { env, totals, byGroup, byDenom, otherDenom, givers, missing, chi, duKien, remain: totals.all.total - chi - duKien, mungLai: calcMungLaiSummary() };
   }
   function renderEnvelopeSummary() {
     const s = calcEnvelopeSummary();
@@ -1182,8 +1335,14 @@
       (s.otherDenom.count ? row('Khác', s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total)) : '');
     $('#envSumGiversCount').textContent = s.givers.length ? '(' + s.givers.length + ' khách)' : '';
     $('#envSumGivers').innerHTML = s.givers.length
-      ? s.givers.map((g, i) => '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + (i + 1) + '. ' + esc(g.name) + '<span style="float:right;font-weight:700;color:#2f5f7d">' + money(g.amount) + '</span><small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + ' • ' + esc(returnedLabel(g.returned)) + '</small></button>').join('')
+      ? s.givers.map((g, i) => {
+          const mlT = mungLaiTotalForGuest(g.id);
+          return '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + (i + 1) + '. ' + esc(g.name) + '<span style="float:right;font-weight:700;color:#2f5f7d">' + money(g.amount) + '</span><small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + ' • ' + esc(returnedLabel(g.returned)) + (mlT > 0 ? ' • Mừng lại ' + DB.formatAmount(mlT) + 'đ' : '') + '</small></button>';
+        }).join('')
       : '<div class="muted small">Chưa có phong bì nào.</div>';
+    $('#envSumMungLai').innerHTML = s.mungLai.count
+      ? row('Tổng tiền mình đã mừng lại', s.mungLai.count + ' lượt • ' + money(s.mungLai.total) + ' • ' + s.mungLai.people + ' người')
+      : '<div class="muted small">Chưa có lượt mừng lại nào.</div>';
     $('#envSumMissingCount').textContent = s.missing.length ? '(' + s.missing.length + ' khách)' : '';
     $('#envSumMissing').innerHTML = s.missing.length
       ? s.missing.map((g) => '<button type="button" class="env-missing" data-env-missing="' + esc(g.id) + '">' + esc(g.name) + '<small>' + esc(sideName(g.side)) + ' • ' + esc(groupName(g.groupId)) + '</small></button>').join('')
@@ -1214,8 +1373,14 @@
     s.byDenom.forEach((d) => lines.push('- ' + d.label + ': ' + d.count + ' phong bì • ' + money(d.total)));
     if (s.otherDenom.count) lines.push('- Khác: ' + s.otherDenom.count + ' phong bì • ' + money(s.otherDenom.total));
     lines.push('Từng người đã mừng mình:');
-    lines.push('(Số tiền là phong bì khách mừng mình. Trạng thái kèm theo là mình mừng lại người đó — không tính vào tổng phong bì.)');
-    s.givers.forEach((g, i) => lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount) + ' • ' + returnedLabel(g.returned)));
+    lines.push('(Số tiền là phong bì khách mừng mình. Trạng thái kèm theo là mình mừng lại người đó — không tính vào tổng phong bì. Số tiền mừng lại chi tiết trong Sổ mừng lại.)');
+    s.givers.forEach((g, i) => {
+      const mlT = mungLaiTotalForGuest(g.id);
+      lines.push((i + 1) + '. ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + '): ' + money(g.amount) + ' • ' + returnedLabel(g.returned) + (mlT > 0 ? ' • Mừng lại ' + money(mlT) : ''));
+    });
+    lines.push('Mình đã mừng lại:');
+    lines.push('Tổng: ' + s.mungLai.count + ' lượt • ' + money(s.mungLai.total) + ' • ' + s.mungLai.people + ' người');
+    s.mungLai.byOccasion.forEach((o) => lines.push('- ' + occasionShort(o.id) + ': ' + o.count + ' lượt • ' + money(o.total)));
     lines.push('Chưa nhập tiền: ' + s.missing.length + ' khách');
     s.missing.forEach((g) => lines.push('- ' + g.name + ' (' + sideName(g.side) + ' • ' + groupName(g.groupId) + ')'));
     lines.push('Chốt sổ:');
@@ -1236,6 +1401,83 @@
   $('#btnCloseEnvelope').addEventListener('click', closeAll);
   $('#btnCloseEnvelopeTop').addEventListener('click', closeAll);
   $('#btnEnvelopeExport').addEventListener('click', openEnvelopeExport);
+  // ---------- Sổ mừng lại: mở từ Cài đặt / tổng kết phong bì / thẻ thống kê / form khách ----------
+  $('#btnMungLai').addEventListener('click', () => { closeAll(); openMungLai(); });
+  $('#btnOpenMungLaiFromEnvelope').addEventListener('click', () => openMungLai());
+  $('#btnMungLaiTotal').addEventListener('click', () => openMungLai());
+  $('#btnGuestToMungLai').addEventListener('click', () => {
+    const name = ($('#fName').value || '').trim();
+    if (!name) { toast('Nhập tên khách trước đã.'); return; }
+    openMungLai(name);
+  });
+  $('#btnCloseMungLai').addEventListener('click', closeMungLai);
+  $('#btnCloseMungLaiTop').addEventListener('click', closeMungLai);
+  $('#mlOccasionButtons').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ml-occasion]');
+    if (!b) return;
+    mlOccasion = b.dataset.mlOccasion;
+    renderMlOccasionButtons();
+  });
+  $$('#mlForm [data-ml-quick]').forEach((b) => b.addEventListener('click', () => {
+    $('#mlAmount').value = DB.formatAmount(Number(b.dataset.mlQuick));
+    $('#mlAmount').focus();
+  }));
+  $('#mlName').addEventListener('input', renderMlSuggest);
+  $('#mlName').addEventListener('blur', () => setTimeout(hideMlSuggest, 150));
+  $('#mlSuggest').addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-ml-pick]');
+    if (!b) return;
+    e.preventDefault();
+    const g = guests.find((x) => x.id === b.dataset.mlPick);
+    if (g) { $('#mlName').value = g.name; hideMlSuggest(); $('#mlAmount').focus(); }
+  });
+  $('#mlSearch').addEventListener('input', (e) => { mlSearch = e.target.value.trim(); renderMungLai(); });
+  $('#mlFilterOccasion').addEventListener('change', (e) => { mlFilterOcc = e.target.value; renderMungLai(); });
+  $('#btnCancelMlEdit').addEventListener('click', cancelMlEdit);
+  $('#mlForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('#mlName').value.trim();
+    const amount = DB.parseAmount($('#mlAmount').value);
+    const date = $('#mlDate').value || todayLocalISO();
+    const err = $('#mlFormError');
+    if (!name) { err.textContent = 'Nhập tên người nhận.'; err.hidden = false; return; }
+    if (Number.isNaN(amount) || amount === null || amount <= 0) { err.textContent = 'Nhập số tiền lớn hơn 0.'; err.hidden = false; return; }
+    err.hidden = true;
+    const wasEdit = !!mlEditingId;
+    const g = resolveGuestByName(name);
+    const old = mlEditingId ? mungLaiItems.find((x) => x.id === mlEditingId) : null;
+    const rec = { id: mlEditingId || DB.uid(), guestId: g ? g.id : null, name: g ? g.name : name, occasion: mlOccasion, amount, date, note: $('#mlNote').value.trim(), createdAt: (old && old.createdAt) || DB.nowISO() };
+    if (mlEditingId) {
+      const i = mungLaiItems.findIndex((x) => x.id === mlEditingId);
+      if (i >= 0) mungLaiItems[i] = rec;
+    } else {
+      mungLaiItems.push(rec);
+    }
+    saveMungLai();
+    cancelMlEdit();
+    renderMungLai(); renderStats(); renderEnvelopeSummary();
+    toast(wasEdit ? 'Đã lưu thay đổi.' : 'Đã thêm vào sổ mừng lại.');
+  });
+  $('#mlList').addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-ml-edit]');
+    if (editBtn) {
+      const item = mungLaiItems.find((x) => x.id === editBtn.dataset.mlEdit);
+      if (item) startMlEdit(item);
+      return;
+    }
+    const delBtn = e.target.closest('[data-ml-delete]');
+    if (!delBtn) return;
+    const item = mungLaiItems.find((x) => x.id === delBtn.dataset.mlDelete);
+    if (!item) return;
+    const reopenMl = () => { renderMungLai(); openOverlay('#mungLaiModal'); };
+    askConfirm('Xóa lượt mừng lại?', 'Xóa lượt mừng ' + occasionShort(item.occasion) + ' cho “' + item.name + '” (' + DB.formatAmount(item.amount) + ' VNĐ) không?', 'Xóa lượt mừng', '', () => {
+      mungLaiItems = mungLaiItems.filter((x) => x.id !== item.id);
+      if (mlEditingId === item.id) cancelMlEdit();
+      saveMungLai(); renderMungLai(); renderStats(); renderEnvelopeSummary();
+      toast('Đã xóa lượt mừng lại.');
+      reopenMl();
+    }, reopenMl);
+  });
   $('#envOutForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = $('#envOutName').value.trim();
@@ -1325,7 +1567,7 @@
     }, reopenChiThu);
   });
   $('#btnExport').addEventListener('click', () => {
-    const data = { app: 'cuoi-chung-minh', version: 1, exportedAt: new Date().toISOString(), groups, guests, customStatuses };
+    const data = { app: 'cuoi-chung-minh', version: 1, exportedAt: new Date().toISOString(), groups, guests, customStatuses, mungLai: mungLaiItems };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1375,6 +1617,7 @@
   $('#btnImportMerge').addEventListener('click', () => {
     if (!pendingImport) return;
     restoreCustomStatusesFromImport(pendingImport);
+    restoreMungLaiFromImport(pendingImport, false);
     const ops = [];
     pendingImport.groups.forEach((gr) => { if (gr.id && gr.name) { const clean = Object.assign({}, gr); clean.parentId = sanitizeImportedGroup(gr, groups.concat(pendingImport.groups)); if (!clean.parentId) delete clean.parentId; ops.push(DB.saveGroup(clean)); } });
     pendingImport.guests.forEach((g) => {
@@ -1395,6 +1638,7 @@
     askConfirm('Thay thế toàn bộ dữ liệu?', 'Toàn bộ khách và nhóm hiện tại sẽ bị xóa trước khi nhập file này. Bạn có chắc không?', 'Thay thế toàn bộ',
       '', () => {
         restoreCustomStatusesFromImport(pendingImport);
+        restoreMungLaiFromImport(pendingImport, true);
         Promise.all([DB.clear('guests'), DB.clear('groups')]).then(() => {
           const ops = [];
           pendingImport.groups.forEach((gr) => { const clean = Object.assign({}, gr); clean.parentId = sanitizeImportedGroup(gr, pendingImport.groups); if (!clean.parentId) delete clean.parentId; ops.push(DB.saveGroup(clean)); });

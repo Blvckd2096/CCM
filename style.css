@@ -165,6 +165,10 @@ body[data-side="gai"] .group-alt { background: #FFEAF2; }
 #envelopeModal h3 { margin: 14px 0 4px; font-size: 15px; }
 .env-missing { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
 .env-missing small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.ml-suggest { border: 1px solid var(--border); border-radius: 10px; margin-top: 4px; max-height: 180px; overflow: auto; background: #fff; }
+.ml-suggest button { display: block; width: 100%; text-align: left; padding: 8px 10px; background: none; border: 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.ml-suggest button:last-child { border-bottom: 0; }
+.ml-suggest small { display: block; color: var(--muted); font-size: 12px; }
 
 .fab {
   position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom) + var(--kb-height, 0px));

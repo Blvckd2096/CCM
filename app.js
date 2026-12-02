@@ -980,6 +980,7 @@
 
   $('#btnAddGuest').addEventListener('click', () => openGuestForm(null));
   $('#btnCancelGuest').addEventListener('click', () => { closeAll(); returnToEnvelopeSummary(); });
+  $('#btnCloseGuestTop').addEventListener('click', () => { closeAll(); returnToEnvelopeSummary(); });
   $('#segInvited').addEventListener('click', () => { editingGuest.invited = true; updateGuestSegments(); });
   $('#segNotInvited').addEventListener('click', () => { editingGuest.invited = false; updateGuestSegments(); });
   $('#fGroup').addEventListener('change', () => { updatePeopleField(); });
@@ -1152,7 +1153,9 @@
     if (id === 'hieu') return 'Đám hiếu';
     if (id === 'om') return 'Thăm ốm';
     const s = getAllStatuses().find((x) => x.id === id);
-    return s ? s.label.replace(/^Mình đã\s+/i, '') : 'Khác';
+    if (!s) return 'Khác';
+    const short = s.label.replace(/^Mình đã\s+/i, '');
+    return short ? short.charAt(0).toUpperCase() + short.slice(1) : 'Khác';
   }
   function resolveGuestByName(name) {
     const q = String(name || '').trim();
@@ -1260,6 +1263,7 @@
   }
   function openMungLai(prefillName) {
     cancelMlEdit();
+    closeMlMigrate();
     if (prefillName) {
       $('#mlName').value = prefillName;
       $('#mlSearch').value = prefillName;
@@ -1284,6 +1288,56 @@
       clean.forEach((x) => { if (!ids.has(x.id)) { mungLaiItems.push(x); ids.add(x.id); } });
     }
     saveMungLai();
+  }
+
+  // ---------- Chuyển nhanh từ trạng thái đã mừng sang Sổ mừng lại ----------
+  // Ứng viên: khách có trạng thái đã mừng (cưới / đầy tháng / hiếu / ốm / tự thêm)
+  // mà chưa có lượt mừng lại cùng dịp đó trong sổ. Ngày để trống (không nhớ ngày).
+  let mlMigrateRows = [];
+  function mlMigrateCandidates() {
+    const occIds = new Set(mungLaiOccasions().map((s) => s.id));
+    return guests.filter((g) => g.returned && occIds.has(g.returned) && !mungLaiItems.some((x) => x.occasion === g.returned && (x.guestId === g.id || (!x.guestId && x.name.toLowerCase() === g.name.toLowerCase()))))
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
+  }
+  function updateMlMigrateBtn() {
+    const btn = $('#btnMlDoMigrate');
+    if (!btn) return;
+    const n = mlMigrateRows.filter((r) => r.checked).length;
+    btn.textContent = 'Chuyển ' + n + ' mục vào sổ';
+    btn.disabled = n === 0;
+  }
+  function renderMlMigrate() {
+    const list = $('#mlMigrateList');
+    const empty = $('#mlMigrateEmpty');
+    if (!mlMigrateRows.length) {
+      list.innerHTML = '';
+      empty.hidden = false;
+      updateMlMigrateBtn();
+      return;
+    }
+    empty.hidden = true;
+    list.innerHTML = mlMigrateRows.map((r, i) =>
+      '<div class="chi-thu-item"><div style="display:flex;gap:8px;align-items:center">' +
+      '<input type="checkbox" data-ml-mig-check="' + i + '"' + (r.checked ? ' checked' : '') + ' style="width:20px;height:20px;flex:0 0 auto">' +
+      '<div style="min-width:0;flex:1"><b>' + esc(r.name) + '</b><div class="muted small">' + esc(occasionShort(r.occasion)) + ' • ' + esc(sideName(r.side)) + ' • ' + esc(groupName(r.groupId)) + '</div></div>' +
+      '<input type="text" data-ml-mig-amount="' + i + '" inputmode="decimal" value="' + esc(DB.formatAmount(r.amount)) + '" style="width:112px;flex:0 0 auto;text-align:right" autocomplete="off">' +
+      '</div></div>').join('');
+    updateMlMigrateBtn();
+  }
+  function openMlMigrate() {
+    mlMigrateRows = mlMigrateCandidates().map((g) => ({ guestId: g.id, name: g.name, side: g.side, groupId: g.groupId, occasion: g.returned, amount: 500000, checked: true }));
+    $('#mlCommonAmount').value = DB.formatAmount(500000);
+    const err = $('#mlMigrateError');
+    if (err) err.hidden = true;
+    $('#mlMigrate').hidden = false;
+    renderMlMigrate();
+    const box = $('#mlMigrate');
+    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function closeMlMigrate() {
+    const box = $('#mlMigrate');
+    if (box) box.hidden = true;
+    mlMigrateRows = [];
   }
 
   // ---------- Tổng kết phong bì đám cưới (Gói 3) ----------
@@ -1434,6 +1488,46 @@
   $('#mlSearch').addEventListener('input', (e) => { mlSearch = e.target.value.trim(); renderMungLai(); });
   $('#mlFilterOccasion').addEventListener('change', (e) => { mlFilterOcc = e.target.value; renderMungLai(); });
   $('#btnCancelMlEdit').addEventListener('click', cancelMlEdit);
+  // ---------- Chuyển nhanh từ trạng thái đã mừng ----------
+  $('#btnMlMigrate').addEventListener('click', openMlMigrate);
+  $('#btnMlMigrateClose').addEventListener('click', closeMlMigrate);
+  $('#btnMlApplyCommon').addEventListener('click', () => {
+    const v = DB.parseAmount($('#mlCommonAmount').value);
+    const err = $('#mlMigrateError');
+    if (v === null || Number.isNaN(v) || v <= 0) { err.textContent = 'Nhập số tiền chung lớn hơn 0.'; err.hidden = false; return; }
+    err.hidden = true;
+    mlMigrateRows.forEach((r) => { r.amount = v; });
+    $$('#mlMigrateList [data-ml-mig-amount]').forEach((inp) => { inp.value = DB.formatAmount(v); });
+  });
+  $('#mlMigrateList').addEventListener('change', (e) => {
+    const cb = e.target.closest('[data-ml-mig-check]');
+    if (!cb) return;
+    const r = mlMigrateRows[Number(cb.dataset.mlMigCheck)];
+    if (r) r.checked = cb.checked;
+    updateMlMigrateBtn();
+  });
+  $('#mlMigrateList').addEventListener('input', (e) => {
+    const inp = e.target.closest('[data-ml-mig-amount]');
+    if (!inp) return;
+    const r = mlMigrateRows[Number(inp.dataset.mlMigAmount)];
+    if (r) r.amount = DB.parseAmount(inp.value);
+  });
+  $('#btnMlDoMigrate').addEventListener('click', () => {
+    const err = $('#mlMigrateError');
+    let created = 0, skipped = 0;
+    mlMigrateRows.forEach((r) => {
+      if (!r.checked) return;
+      if (!Number.isInteger(r.amount) || r.amount <= 0) { skipped += 1; return; }
+      mungLaiItems.push({ id: DB.uid(), guestId: r.guestId, name: r.name, occasion: r.occasion, amount: r.amount, date: '', note: '', createdAt: DB.nowISO() });
+      created += 1;
+    });
+    if (!created) { err.textContent = 'Chưa có mục nào chuyển được — kiểm tra lại số tiền từng dòng.'; err.hidden = false; return; }
+    err.hidden = true;
+    saveMungLai();
+    closeMlMigrate();
+    renderMungLai(); renderStats(); renderEnvelopeSummary();
+    toast('Đã chuyển ' + created + ' mục vào sổ mừng lại.' + (skipped ? ' (' + skipped + ' mục bỏ qua do chưa nhập tiền.)' : ''));
+  });
   $('#mlForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = $('#mlName').value.trim();

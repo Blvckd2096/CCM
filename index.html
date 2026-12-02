@@ -119,7 +119,7 @@
     <b>Chưa có khách mời nào</b>
     <span>Bấm “+ Thêm khách” để thêm khách đầu tiên cho bên này.</span>
   </div>
-  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 02/12/2026 09:16</footer>
+  <footer class="update-stamp" id="updateStamp">Cưới chúng mình • Cập nhật 02/12/2026 10:05</footer>
 </main>
 
 <div class="fab"><button type="button" id="btnAddGuest">+ Thêm khách</button></div>
@@ -127,7 +127,7 @@
 <!-- Tổng kết phong bì đám cưới -->
 <div class="overlay" id="envelopeModal" role="dialog" aria-modal="true" aria-label="Tổng kết phong bì đám cưới">
   <div class="sheet">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+    <div class="sheet-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
       <h2 style="margin:0">Tổng kết phong bì</h2>
       <button type="button" class="text-btn" id="btnCloseEnvelopeTop" style="white-space:nowrap">Đóng ✕</button>
     </div>
@@ -184,7 +184,7 @@
 <!-- Chi / Thu đám cưới: mở từ Cài đặt, màu xanh Nhà trai cố định, lưu chung cho cả đám cưới -->
 <div class="overlay" id="chiThuModal" role="dialog" aria-modal="true" aria-label="Tính tổng Chi Thu đám cưới">
   <div class="sheet">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+    <div class="sheet-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
       <h2 style="margin:0">Chi / Thu đám cưới</h2>
       <button type="button" class="text-btn" id="btnCloseChiThuTop" style="white-space:nowrap">Đóng ✕</button>
     </div>
@@ -227,7 +227,10 @@
 <!-- Form khách -->
 <div class="overlay" id="guestModal" role="dialog" aria-modal="true" aria-label="Thêm hoặc sửa khách mời">
   <div class="sheet">
-    <h2 id="guestModalTitle">Thêm khách mời</h2>
+    <div class="sheet-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <h2 id="guestModalTitle" style="margin:0">Thêm khách mời</h2>
+      <button type="button" class="text-btn" id="btnCloseGuestTop" style="white-space:nowrap">Đóng ✕</button>
+    </div>
     <form id="guestForm">
       <label for="fName">Tên khách mời *</label>
       <input type="text" id="fName" required maxlength="120" placeholder="Ví dụ: Gia đình bác Hùng" autocomplete="off" enterkeyhint="next">
@@ -274,7 +277,7 @@
 <!-- Sổ mừng lại: tiền mình mừng lại người khác, sổ riêng -->
 <div class="overlay" id="mungLaiModal" role="dialog" aria-modal="true" aria-label="Sổ mừng lại">
   <div class="sheet">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+    <div class="sheet-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
       <h2 style="margin:0">Sổ mừng lại</h2>
       <button type="button" class="text-btn" id="btnCloseMungLaiTop" style="white-space:nowrap">Đóng ✕</button>
     </div>
@@ -287,6 +290,19 @@
     </div>
     <h3>Theo dịp</h3>
     <div class="combined" id="mlByOccasion" style="margin-top:0"></div>
+    <div class="btn-row"><button type="button" class="btn-secondary" id="btnMlMigrate">⇪ Chuyển từ trạng thái đã mừng</button></div>
+    <div id="mlMigrate" hidden>
+      <h3 style="margin-top:12px">Chuyển nhanh từ trạng thái đã mừng</h3>
+      <p class="muted small" style="margin:0">Khách đã đánh dấu “Mình đã mừng…” nhưng chưa có trong sổ. Trạng thái cũ không có số tiền, nên anh nhập số tiền từng người (đã điền sẵn 500.000đ). Ngày để trống vì không nhớ — sửa sau trong sổ nếu cần.</p>
+      <div class="filter-row" style="margin-top:8px">
+        <input type="text" id="mlCommonAmount" inputmode="decimal" placeholder="Số tiền chung, vd: 500.000" autocomplete="off">
+        <button type="button" class="btn-secondary" id="btnMlApplyCommon" style="white-space:nowrap">Áp dụng cho tất cả</button>
+      </div>
+      <div id="mlMigrateList" style="margin-top:8px"></div>
+      <p id="mlMigrateEmpty" class="muted small" hidden>Không còn khách nào để chuyển — tất cả khách đã mừng đều đã có trong sổ.</p>
+      <div class="btn-row"><button type="button" class="btn-primary" id="btnMlDoMigrate">Chuyển vào sổ</button><button type="button" class="btn-secondary" id="btnMlMigrateClose">Đóng</button></div>
+      <p id="mlMigrateError" class="muted small" style="color:#a33333" hidden></p>
+    </div>
     <form id="mlForm">
       <label for="mlName">Người nhận *</label>
       <input type="text" id="mlName" required maxlength="120" placeholder="Gõ tên khách trong danh sách hoặc tên người khác…" autocomplete="off">
@@ -363,7 +379,7 @@
 
 <div class="overlay" id="settingsModal" role="dialog" aria-modal="true" aria-label="Cài đặt">
   <div class="sheet">
-    <div class="settings-head">
+    <div class="settings-head sheet-head">
       <h2>Cài đặt</h2>
       <div style="display:flex;gap:8px">
         <button type="button" id="btnMungLai" class="chi-thu-icon-btn" aria-label="Sổ mừng lại" title="Sổ mừng lại — tiền mình mừng lại người khác"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#477FA5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="1"/><rect x="3" y="7" width="18" height="3" rx="1"/><path d="M12 7v13"/><path d="M12 7c-3.2 0-4.6-1.6-3.6-3.2C9.4 2.4 12 4.2 12 7Z"/><path d="M12 7c3.2 0 4.6-1.6 3.6-3.2C14.6 2.4 12 4.2 12 7Z"/></svg></button>

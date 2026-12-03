@@ -256,9 +256,17 @@ body[data-side="gai"] .group-alt { background: #FFEAF2; }
 .stats.collapsed .stats-status,
 .stats.collapsed .stats-note,
 .stats.collapsed #envelopeQuick { display: none; }
-/* Sổ tiền trên màn hình chính: 2 nút cạnh nhau. */
+/* Nút Tổng kết phong bì: cùng tông như 2 nút Sổ tiền (chữ accent-ink cố định,
+   viền accent-soft2) — giữ nền trắng để nổi trên thẻ thống kê vốn đã tint. */
+#btnEnvelopeSummary { color: var(--accent-ink); border: 1.5px solid var(--accent-soft2); border-radius: var(--radius); font-weight: 700; font-size: 15px; }
+/* 2 nút Xuất Text: cùng tông như 2 nút Sổ tiền (nền accent-soft, chữ accent-ink). */
+#btnExportText, #btnExportTextShort { color: var(--accent-ink); background: var(--accent-soft); border: 1.5px solid var(--accent-soft2); border-radius: var(--radius); font-weight: 700; font-size: 15px; }
+/* Sổ tiền trên màn hình chính: 2 nút cạnh nhau, cùng tông với tab 2 bên
+   (nền accent-soft, viền accent-soft2, chữ accent-ink) — không bọc trong thẻ
+   card trắng nữa (trước đây hộp trong hộp, nút trắng nhợt + chữ xanh hệ thống). */
+.money-nav { margin-bottom: 8px; }
 .money-nav-row { display: flex; gap: 8px; }
-.money-nav-row .btn-secondary { flex: 1; min-height: 52px; padding: 8px 6px; font-weight: 700; font-size: 15px; }
+.money-nav-row .btn-secondary { flex: 1; min-height: 52px; padding: 8px 6px; font-weight: 700; font-size: 15px; background: var(--accent-soft); border: 1.5px solid var(--accent-soft2); color: var(--accent-ink); border-radius: 14px; }
 .stat-wide { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; text-align: left; }
 .stat-wide b { font-size: 16px; }
 .stat-wide span { font-size: 13px; }

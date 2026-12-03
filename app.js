@@ -54,6 +54,10 @@
   let pendingImport = null;
   // Vòng 2 — an toàn dữ liệu: sao lưu version 2, bản chụp trong máy + Hoàn tác.
   const BACKUP_VERSION = 2;
+  // Vòng 48 — phiên bản app đang chạy; trang so với version.json trên máy chủ
+  // để báo "Có bản mới" khi máy chủ đã có bản mới hơn (theo Claude vòng 47).
+  // Đổi số này + version.json + CACHE trong service-worker.js mỗi lần đẩy live.
+  const APP_VERSION = 'v32';
   const UNDO_KEY = 'cuoi_hoan_tac_thay_the';
   let pendingImportValidated = null;
   let replaceReady = false; // đã chụp trong máy + đã báo tên file tải, mới cho thay thế
@@ -642,6 +646,67 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveView(); });
   window.addEventListener('pagehide', saveView);
 
+  // ---------- Vòng 48: dữ liệu mẫu cho bản thử + kiểm tra bản mới ----------
+  // Dữ liệu mẫu (?demo=1): CHỈ nạp khi kho khách đang trống, không bao giờ
+  // ghi đè dữ liệu thật. Dùng cho bản thử (test-v3/?demo=1) để bấm được các
+  // nút trước khi đẩy live, theo chỉ đạo Claude vòng 47. Tên "Khách mẫu …"
+  // là dữ liệu giả, không phải khách thật.
+  function seedDemoIfRequested() {
+    let wantDemo = false;
+    try { wantDemo = new URLSearchParams(location.search).get('demo') === '1'; } catch (e) {}
+    if (!wantDemo || guests.length > 0) return Promise.resolve();
+    const now = DB.nowISO();
+    const gid = (sideName, groupName) => {
+      const g = groups.find((x) => x.side === sideName && x.name === groupName);
+      return g ? g.id : null;
+    };
+    const demoGuests = [
+      { side: 'trai', name: 'Khách mẫu 1', group: 'Gia đình', invited: true, amount: 500000, returned: 'da' },
+      { side: 'trai', name: 'Khách mẫu 2', group: 'Bạn bè', invited: true, amount: 300000, returned: 'cho' },
+      { side: 'trai', name: 'Khách mẫu 3', group: 'Đồng nghiệp', invited: false, amount: null, returned: 'cho' },
+      { side: 'gai', name: 'Khách mẫu 4', group: 'Gia đình', invited: true, amount: 200000, returned: 'da' },
+      { side: 'gai', name: 'Khách mẫu 5', group: 'Bạn đại học', invited: true, amount: 500000, returned: 'cho' },
+      { side: 'gai', name: 'Khách mẫu 6', group: 'Bạn bè', invited: false, amount: null, returned: 'cho' },
+    ].map((x) => ({ id: DB.uid(), side: x.side, name: x.name, groupId: gid(x.side, x.group), invited: x.invited, amount: x.amount, returned: x.returned, peopleCount: null, note: '', createdAt: now, updatedAt: now }));
+    return Promise.all(demoGuests.map((g) => DB.saveGuest(g)))
+      .then(() => {
+        mungLaiItems = [
+          { id: DB.uid(), guestId: null, name: 'Khách mẫu 1', occasion: 'da', amount: 500000, date: '', note: '', createdAt: now },
+          { id: DB.uid(), guestId: null, name: 'Khách mẫu 4', occasion: 'da', amount: 300000, date: '', note: '', createdAt: now },
+        ];
+        saveMungLai();
+        chiThuItems = [{ id: DB.uid(), kind: 'chi', name: 'Thuê bàn ghế (mẫu)', amount: 200000, note: '', createdAt: now }];
+        saveChiThu();
+        outsideEnvelopes = [{ id: DB.uid(), name: 'Bạn của bố (mẫu)', amount: 400000 }];
+        saveOutsideEnvelopes();
+        return DB.getAllGuests();
+      })
+      .then((gs) => { guests = gs || []; });
+  }
+
+  // Kiểm tra bản mới: đọc version.json trên máy chủ (không qua cache trình
+  // duyệt), khác bản đang chạy thì hiện banner "Có bản mới, bấm để tải lại".
+  // Lỗi mạng hoặc file chưa có thì lặng lẽ bỏ qua, không báo nhầm.
+  function checkAppUpdate() {
+    if (!('fetch' in window)) return;
+    fetch('version.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.version === 'string' && d.version !== APP_VERSION) {
+          const b = document.getElementById('updateBanner');
+          if (b) b.hidden = false;
+        }
+      })
+      .catch(() => {});
+  }
+  // Chủ động hỏi Service Worker xem có bản mới không (trình duyệt vốn chỉ
+  // kiểm tra khi mở trang; app trên màn hình chính mở đi mở lại có thể
+  // không kiểm tra kịp). Gọi khi mở app và khi quay lại app.
+  function requestSWUpdate() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.getRegistration().then((reg) => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+  }
+
   // ---------- Khởi tạo ----------
   function load() {
     return DB.ensureDefaultGroups('trai')
@@ -650,6 +715,7 @@
       .then(([gs, grs]) => { guests = gs || []; groups = grs || []; // Chuẩn hóa mục con cũ/lỗi: mục cha không tồn tại, khác bên, là mục con, hoặc tự trỏ chính mình thì về mục gốc.
         groups.forEach((g) => { if (g.parentId) { const par = groups.find((x) => x.id === g.parentId); if (!par || par.side !== g.side || par.parentId || par.id === g.id) g.parentId = null; } });
         return normalizeOrphans(); })
+      .then(() => seedDemoIfRequested())
       .then(() => {
         renderAll();
         // Khôi phục bộ lọc đã lưu vào ô nhập, rồi trở lại vị trí cuộn lần trước.
@@ -2187,4 +2253,12 @@
   // Trạng thái ban đầu: về đúng tab gần nhất đã lưu.
   document.body.dataset.side = side;
   load();
+  // Vòng 48: kiểm tra bản mới khi mở app + khi quay lại app; nút banner.
+  checkAppUpdate();
+  requestSWUpdate();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkAppUpdate(); requestSWUpdate(); } });
+  const btnUpdateReload = document.getElementById('btnUpdateReload');
+  if (btnUpdateReload) btnUpdateReload.addEventListener('click', () => location.reload());
+  const btnUpdateLater = document.getElementById('btnUpdateLater');
+  if (btnUpdateLater) btnUpdateLater.addEventListener('click', () => { const b = document.getElementById('updateBanner'); if (b) b.hidden = true; });
 })();

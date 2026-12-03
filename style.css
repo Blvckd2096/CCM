@@ -280,6 +280,15 @@ body[data-side="gai"] .group-alt { background: #FFEAF2; }
 }
 .toast.show { display: block; }
 
+/* Banner báo có bản mới (Vòng 48): hiện khi version.json trên máy chủ mới hơn
+   bản đang chạy. [hidden] phải thắng display:flex, nếu không banner hiện cả
+   khi chưa có bản mới. */
+.update-banner { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; gap: 8px; background: #fff; border: 1.5px solid var(--accent-soft2); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); font-weight: 700; font-size: 15px; color: var(--ink); }
+.update-banner[hidden] { display: none; }
+.update-banner span { flex: 1; }
+.update-banner .btn-primary { min-height: 44px; padding: 8px 16px; }
+.update-banner #btnUpdateLater { min-height: 44px; min-width: 44px; }
+
 .settings-list button {
   width: 100%; text-align: left; background: #fff; border: 1px solid var(--border); border-radius: 11px;
   padding: 9px; min-height: 44px; margin-bottom: 6px; font-size: 14px;

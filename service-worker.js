@@ -2,9 +2,10 @@
    Lý do: bản trước JS/CSS cache-first nên trang mới (3 nút) có thể đi kèm JS cũ (chỉ 2 nút, nút thứ 3 bấm không được) nếu chỉ mở app 1 lần.
    Không cache dữ liệu IndexedDB (dữ liệu ở trên máy, không qua mạng).
    Bản cũ cache-first cho trang chính nên app cài trên màn hình chính hay kẹt bản cũ sau khi đẩy. */
-const CACHE = 'cuoi-chung-minh-v31';
+const CACHE = 'cuoi-chung-minh-v32';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './db.js',
+  './version.json',
   './manifest.json', './icons/icon-192.png', './icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
@@ -26,9 +27,23 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
+  // version.json: luôn hỏi mạng trước để trang đang chạy biết có bản mới không;
+  // chỉ dùng bản đã lưu khi mất mạng. (Vòng 48, theo Claude vòng 47.)
+  const url = new URL(e.request.url);
+  if (url.pathname.endsWith('/version.json')) {
+    e.respondWith(
+      fetch(e.request).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+        }
+        return res;
+      }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+    );
+    return;
+  }
   // File code (JS/CSS): ưu tiên mạng để trang và code luôn cùng bản, tránh lệch bản gây nút bấm không được.
   // Mất mạng thì dùng bản đã lưu.
-  const url = new URL(e.request.url);
   if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) {
     e.respondWith(
       fetch(e.request).then((res) => {

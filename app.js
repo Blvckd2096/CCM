@@ -1135,7 +1135,7 @@
     }
   });
 
-  $('#btnConfirmCancel').addEventListener('click', () => { const cb = confirmCancelCallback; confirmCallback = null; confirmCancelCallback = null; closeAll(); if (cb) cb(); });
+  $('#btnConfirmCancel').addEventListener('click', () => { const cb = confirmCancelCallback; confirmCallback = null; confirmCancelCallback = null; closeOverlay('#confirmModal'); if (cb) cb(); });
   $('#btnConfirmOk').addEventListener('click', () => { const cb = confirmCallback; confirmCallback = null; confirmCancelCallback = null; closeAll(); if (cb) cb(); });
 
   $$('.overlay').forEach((o) => o.addEventListener('click', (e) => { if (e.target === o) o.classList.remove('open'); }));
@@ -1146,7 +1146,25 @@
     $('#btnToggleCombined').textContent = box.hidden ? 'Xem tổng hợp 2 bên ▾' : 'Ẩn tổng hợp 2 bên ▴';
   });
 
-  // ---------- Chi / Thu đám cưới: mở từ Cài đặt, lưu LocalStorage, chung cho cả đám cưới ----------
+  // Thu gọn thẻ thống kê: mặc định thu gọn, bấm "Xem chi tiết" để mở hết.
+  const STATS_COLLAPSED_KEY = 'cuoi_stats_collapsed';
+  const statsCard = document.querySelector('.stats');
+  function applyStatsCollapsed(collapsed) {
+    statsCard.classList.toggle('collapsed', collapsed);
+    const b = $('#btnToggleStats');
+    b.textContent = collapsed ? 'Xem chi tiết ▾' : 'Thu gọn ▴';
+    b.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+  let statsCollapsed = true;
+  try { statsCollapsed = localStorage.getItem(STATS_COLLAPSED_KEY) !== '0'; } catch (e) {}
+  applyStatsCollapsed(statsCollapsed);
+  $('#btnToggleStats').addEventListener('click', () => {
+    statsCollapsed = !statsCollapsed;
+    try { localStorage.setItem(STATS_COLLAPSED_KEY, statsCollapsed ? '1' : '0'); } catch (e) {}
+    applyStatsCollapsed(statsCollapsed);
+  });
+
+  // ---------- Chi / Thu đám cưới: mở từ màn hình chính / Cài đặt, lưu LocalStorage, chung cho cả đám cưới ----------
   let chiThuItems = [];
   try {
     const savedCT = JSON.parse(localStorage.getItem('cuoi_chi_thu') || '[]');
@@ -1537,8 +1555,9 @@
   $('#btnCloseEnvelope').addEventListener('click', closeAll);
   $('#btnCloseEnvelopeTop').addEventListener('click', closeAll);
   $('#btnEnvelopeExport').addEventListener('click', openEnvelopeExport);
-  // ---------- Sổ mình đi mừng: mở từ Cài đặt / tổng kết phong bì / thẻ thống kê / form khách ----------
+  // ---------- Sổ mình đi mừng: mở từ màn hình chính / Cài đặt / tổng kết phong bì / thẻ thống kê / form khách ----------
   $('#btnMungLai').addEventListener('click', () => { closeAll(); openMungLai(); });
+  $('#btnMungLaiMain').addEventListener('click', () => { closeAll(); openMungLai(); });
   $('#btnOpenMungLaiFromEnvelope').addEventListener('click', () => openMungLai());
   $('#btnMungLaiTotal').addEventListener('click', () => openMungLai());
   $('#btnGuestToMungLai').addEventListener('click', () => {
@@ -1863,6 +1882,7 @@
   $('#btnSettings').addEventListener('click', () => { updateUndoUI(); openOverlay('#settingsModal'); });
   $('#btnCloseSettings').addEventListener('click', closeAll);
   $('#btnChiThu').addEventListener('click', () => { closeAll(); cancelChiThuEdit(); renderChiThu(); updateChiThuSegments(); openOverlay('#chiThuModal'); });
+  $('#btnChiThuMain').addEventListener('click', () => { closeAll(); cancelChiThuEdit(); renderChiThu(); updateChiThuSegments(); openOverlay('#chiThuModal'); });
   $('#btnCloseChiThu').addEventListener('click', closeAll);
   $('#btnCloseChiThuTop').addEventListener('click', closeAll);
   $('#chiThuSegChi').addEventListener('click', () => { chiThuKind = 'chi'; updateChiThuSegments(); });

@@ -250,6 +250,15 @@ body[data-side="gai"] .group-alt { background: #FFEAF2; }
 .status-grid .stat { padding: 6px 4px; }
 .status-grid .stat span { font-size: 11px; line-height: 1.2; display: block; }
 .stats-status { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+/* Thẻ thống kê thu gọn mặc định: chỉ hiện tổng tiền + tổng khách, nút Tổng kết
+   phong bì (hành động chính, vẫn bấm được ngay) và nút mở chi tiết. */
+.stats.collapsed .stats-grid,
+.stats.collapsed .stats-status,
+.stats.collapsed .stats-note,
+.stats.collapsed #envelopeQuick { display: none; }
+/* Sổ tiền trên màn hình chính: 2 nút cạnh nhau. */
+.money-nav-row { display: flex; gap: 8px; }
+.money-nav-row .btn-secondary { flex: 1; min-height: 52px; padding: 8px 6px; font-weight: 700; font-size: 15px; }
 .stat-wide { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; text-align: left; }
 .stat-wide b { font-size: 16px; }
 .stat-wide span { font-size: 13px; }
